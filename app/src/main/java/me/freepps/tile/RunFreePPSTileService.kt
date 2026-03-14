@@ -68,8 +68,32 @@ class RunFreePPSTileService : TileService() {
     }
     
     private fun executeScript(script: String) {
-        val process = ProcessBuilder("su", "-c", script).start()
-        process.waitFor()
+        try {
+            // 先执行 su -c true 触发授权弹窗（兼容 Magisk/KernelSU/APatch）
+            val authProcess = Runtime.getRuntime().exec("su -c true")
+            authProcess.waitFor()
+            
+            // 然后执行实际命令
+            val process = ProcessBuilder("su", "-c", script).start()
+            process.waitFor()
+        } catch (e: Exception) {
+            Log.e("executeScript", "Error executing script", e)
+        }
+    }
+    
+    /**
+     * 检查并请求 Root 授权
+     * 触发 Magisk/KernelSU/APatch 的授权弹窗
+     */
+    private fun requestRootPermission(): Boolean {
+        return try {
+            val process = Runtime.getRuntime().exec("su -c true")
+            val result = process.waitFor()
+            result == 0
+        } catch (e: Exception) {
+            Log.e("requestRootPermission", "Error requesting root permission", e)
+            false
+        }
     }
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -171,6 +195,11 @@ class RunFreePPSTileService : TileService() {
 
     private fun readFreeValue(): String {
         return try {
+            // 先触发授权弹窗（兼容 Magisk/KernelSU/APatch）
+            val authProcess = Runtime.getRuntime().exec("su -c true")
+            authProcess.waitFor()
+            
+            // 然后读取文件
             val process = ProcessBuilder("su", "-c", "cat /data/adb/modules/FreePPS/free").start()
             val reader = process.inputStream.bufferedReader()
             val line = reader.readLine() ?: "0"
