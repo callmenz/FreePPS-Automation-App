@@ -1,25 +1,15 @@
-**English** | [简体中文](../README.md)
+# FreePPS App Documentation
 
-# FreePPS-app
+Current goal: provide a companion app for the [FreePPS module](https://github.com/Seyud/FreePPS), adding scheduled and Wi-Fi-place based PPS automation, place management and theme switching.
 
-<p align="center">
-  <img src="../../app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="FreePPS-app" width="64" />
-</p>
-<p align="center">
-  <strong>FreePPS</strong>
-</p>
-<p align="center">
-  A Plugin App for FreePPS module (FreePPS-app)
-</p>
+This is a UI-preview stage: tasks and places are in-memory sample data, and automation is not yet connected to the root daemon.
 
-# Features Information
-- Tile Shortcut to run FreePPS script
-- Notification Post for FreePPS Status
-- Toast FreePPS Status (on Clicking Notification Post and on Execution of Tile)
-- Update Tile State and Notification Post on Reboot
+For the full project overview (in Chinese), features, build instructions and roadmap, see the root [README.md](../../README.md).
 
-# Requirements
-- [FreePPS Module](https://github.com/Seyud/FreePPS)
-- Notification Permission
-- Tile Adoption
-- Root
+## Upstream
+
+- Original app: [Seyud/FreePPS_app](https://github.com/Seyud/FreePPS_app) (Apache-2.0)
+- Original module: [Seyud/FreePPS](https://github.com/Seyud/FreePPS) (GPL-3.0)
+- This fork: [callmenz/FreePPS_app](https://github.com/callmenz/FreePPS_app)
+
+This repository keeps the Apache-2.0 license; see [LICENSE](../../LICENSE).
