@@ -23,23 +23,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.freepps.tile.icon.Back
-import me.freepps.tile.icon.MiuixIcons
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskAction
 import me.freepps.tile.model.TaskTrigger
 import me.freepps.tile.model.TaskUiModel
+import me.freepps.tile.ui.component.PageTopBar
+import me.freepps.tile.ui.component.SectionTitle
 import me.freepps.tile.ui.component.WeekdayChips
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import me.freepps.tile.ui.component.AppDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -82,16 +79,9 @@ fun TaskEditorScreen(
 
     Scaffold(
         topBar = {
-            SmallTopAppBar(
+            PageTopBar(
                 title = if (initial == null) "新建任务" else "编辑任务",
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.Back,
-                            contentDescription = "返回",
-                        )
-                    }
-                },
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -246,10 +236,8 @@ fun TaskEditorScreen(
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(
+    SectionTitle(
         text = text,
-        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
-        fontSize = 12.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(top = 6.dp),
     )
 }

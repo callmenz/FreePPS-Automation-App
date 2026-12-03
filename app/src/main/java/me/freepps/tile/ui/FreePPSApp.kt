@@ -35,11 +35,10 @@ import kotlinx.coroutines.withContext
 import me.freepps.tile.data.AppPreferences
 import me.freepps.tile.data.FakeFreePpsData
 import me.freepps.tile.icon.AppIcons
-import me.freepps.tile.icon.Info
-import me.freepps.tile.icon.MiuixIcons
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskUiModel
 import me.freepps.tile.model.ThemeMode
+import me.freepps.tile.ui.component.PageTopBar
 import me.freepps.tile.ui.component.UndoBar
 import me.freepps.tile.ui.screen.HomeScreen
 import me.freepps.tile.ui.screen.PlacesScreen
@@ -55,7 +54,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import me.freepps.tile.ui.component.AppDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -112,7 +110,6 @@ fun FreePPSApp() {
                 topBar = {
                     AppTopBar(
                         tab = selectedTab,
-                        onInfo = { showAbout = true },
                         onAddTask = {
                             editingTask = null
                             editorVisible = true
@@ -187,6 +184,20 @@ fun FreePPSApp() {
                         2 -> PlacesScreen(
                             places = places,
                             onAdd = { places.add(it) },
+                            onUpdate = { updated ->
+                                val index = places.indexOfFirst { it.id == updated.id }
+                                if (index >= 0) places[index] = updated
+                            },
+                            onDelete = { place ->
+                                places.removeAll { it.id == place.id }
+                                tasks.replaceAll {
+                                    if (it.placeId == place.id) {
+                                        it.copy(placeId = null, enabled = false)
+                                    } else {
+                                        it
+                                    }
+                                }
+                            },
                         )
 
                         3 -> SettingsScreen(
@@ -200,8 +211,7 @@ fun FreePPSApp() {
                                 travelMode = it
                                 AppPreferences.saveTravelMode(context, it)
                             },
-                            rootAvailable = rootAvailable,
-                            notificationGranted = notificationGranted,
+                            onAbout = { showAbout = true },
                         )
                     }
 
@@ -289,7 +299,6 @@ fun FreePPSApp() {
 @Composable
 private fun AppTopBar(
     tab: Int,
-    onInfo: () -> Unit,
     onAddTask: () -> Unit,
 ) {
     val title = when (tab) {
@@ -298,18 +307,11 @@ private fun AppTopBar(
         2 -> "地点"
         else -> "设置"
     }
-    SmallTopAppBar(
+    PageTopBar(
         title = title,
         actions = {
-            when (tab) {
-                0 -> IconButton(onClick = onInfo) {
-                    Icon(
-                        imageVector = MiuixIcons.Info,
-                        contentDescription = "关于",
-                    )
-                }
-
-                1 -> IconButton(onClick = onAddTask) {
+            if (tab == 1) {
+                IconButton(onClick = onAddTask) {
                     Icon(
                         imageVector = AppIcons.Add,
                         contentDescription = "新建任务",

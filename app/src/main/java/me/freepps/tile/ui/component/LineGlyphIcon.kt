@@ -1,0 +1,151 @@
+package me.freepps.tile.ui.component
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+enum class LineGlyph {
+    Bell,
+    Shield,
+    Refresh,
+    Tile,
+    Toggle,
+    ChevronRight,
+}
+
+/**
+ * 轻量线性图标，用于首页权限卡和使用说明卡。
+ */
+@Composable
+fun LineGlyphIcon(
+    glyph: LineGlyph,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 1.7.dp,
+) {
+    Canvas(modifier = modifier.size(20.dp)) {
+        val u = size.minDimension / 20f
+        val stroke = Stroke(
+            width = strokeWidth.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+
+        fun point(x: Float, y: Float) = Offset(x * u, y * u)
+
+        when (glyph) {
+            LineGlyph.Bell -> {
+                val body = Path().apply {
+                    moveTo(10f * u, 3f * u)
+                    cubicTo(7.2f * u, 3f * u, 5f * u, 5.2f * u, 5f * u, 8f * u)
+                    lineTo(5f * u, 11f * u)
+                    lineTo(3.2f * u, 14f * u)
+                    lineTo(16.8f * u, 14f * u)
+                    lineTo(15f * u, 11f * u)
+                    lineTo(15f * u, 8f * u)
+                    cubicTo(15f * u, 5.2f * u, 12.8f * u, 3f * u, 10f * u, 3f * u)
+                    close()
+                }
+                drawPath(body, color = tint, style = stroke)
+
+                val clapper = Path().apply {
+                    moveTo(8f * u, 16.3f * u)
+                    quadraticTo(10f * u, 18.3f * u, 12f * u, 16.3f * u)
+                }
+                drawPath(clapper, color = tint, style = stroke)
+            }
+
+            LineGlyph.Shield -> {
+                val shield = Path().apply {
+                    moveTo(10f * u, 2f * u)
+                    lineTo(16.5f * u, 4.6f * u)
+                    lineTo(16.5f * u, 9.5f * u)
+                    cubicTo(16.5f * u, 13.8f * u, 13.6f * u, 16.6f * u, 10f * u, 18f * u)
+                    cubicTo(6.4f * u, 16.6f * u, 3.5f * u, 13.8f * u, 3.5f * u, 9.5f * u)
+                    lineTo(3.5f * u, 4.6f * u)
+                    close()
+                }
+                drawPath(shield, color = tint, style = stroke)
+
+                val check = Path().apply {
+                    moveTo(7f * u, 10f * u)
+                    lineTo(9f * u, 12f * u)
+                    lineTo(13f * u, 8f * u)
+                }
+                drawPath(check, color = tint, style = stroke)
+            }
+
+            LineGlyph.Refresh -> {
+                drawArc(
+                    color = tint,
+                    startAngle = -55f,
+                    sweepAngle = 285f,
+                    useCenter = false,
+                    topLeft = Offset(3f * u, 3f * u),
+                    size = Size(14f * u, 14f * u),
+                    style = stroke,
+                )
+                val arrow = Path().apply {
+                    moveTo(12.6f * u, 2.6f * u)
+                    lineTo(17f * u, 2.6f * u)
+                    lineTo(17f * u, 7f * u)
+                }
+                drawPath(arrow, color = tint, style = stroke)
+            }
+
+            LineGlyph.Tile -> {
+                val cell = 6.8f * u
+                val radius = CornerRadius(1.6f * u, 1.6f * u)
+                listOf(
+                    Offset(2f * u, 2f * u),
+                    Offset(11.2f * u, 2f * u),
+                    Offset(2f * u, 11.2f * u),
+                    Offset(11.2f * u, 11.2f * u),
+                ).forEach { position ->
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = position,
+                        size = Size(cell, cell),
+                        cornerRadius = radius,
+                        style = stroke,
+                    )
+                }
+            }
+
+            LineGlyph.Toggle -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = point(2f, 5f),
+                    size = Size(16f * u, 10f * u),
+                    cornerRadius = CornerRadius(5f * u, 5f * u),
+                    style = stroke,
+                )
+                drawCircle(
+                    color = tint,
+                    radius = 3f * u,
+                    center = point(13f, 10f),
+                )
+            }
+
+            LineGlyph.ChevronRight -> {
+                val chevron = Path().apply {
+                    moveTo(7.5f * u, 4f * u)
+                    lineTo(13.5f * u, 10f * u)
+                    lineTo(7.5f * u, 16f * u)
+                }
+                drawPath(chevron, color = tint, style = stroke)
+            }
+        }
+    }
+}

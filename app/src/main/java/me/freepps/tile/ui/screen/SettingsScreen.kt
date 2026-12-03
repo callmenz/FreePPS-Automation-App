@@ -1,27 +1,31 @@
 package me.freepps.tile.ui.screen
 
-import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.ThemeMode
+import me.freepps.tile.ui.component.SectionTitle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val themeTabs = listOf("跟随系统", "浅色", "深色")
@@ -32,8 +36,7 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     travelMode: Boolean,
     onTravelModeChange: (Boolean) -> Unit,
-    rootAvailable: Boolean?,
-    notificationGranted: Boolean,
+    onAbout: () -> Unit,
 ) {
     val context = LocalContext.current
     val versionName = runCatching {
@@ -45,7 +48,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SmallTitle(text = "外观") }
+        item { SectionTitle("外观") }
 
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -62,16 +65,15 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    TabRow(
-                        tabs = themeTabs,
-                        selectedTabIndex = themeMode.ordinal,
-                        onTabSelected = { onThemeModeChange(ThemeMode.entries[it]) },
+                    ThemeModeSelector(
+                        selectedIndex = themeMode.ordinal,
+                        onSelect = { onThemeModeChange(ThemeMode.entries[it]) },
                     )
                 }
             }
         }
 
-        item { SmallTitle(text = "自动化") }
+        item { SectionTitle("自动化") }
 
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -88,38 +90,7 @@ fun SettingsScreen(
             }
         }
 
-        item { SmallTitle(text = "权限") }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                BasicComponent(
-                    title = "通知权限",
-                    endActions = {
-                        Text(
-                            text = if (notificationGranted) "已授予" else "未授予",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    },
-                )
-                BasicComponent(
-                    title = "Root 权限",
-                    endActions = {
-                        Text(
-                            text = when (rootAvailable) {
-                                true -> "已启用"
-                                false -> "未启用"
-                                null -> "检测中"
-                            },
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    },
-                )
-            }
-        }
-
-        item { SmallTitle(text = "关于") }
+        item { SectionTitle("关于") }
 
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -134,22 +105,57 @@ fun SettingsScreen(
                     },
                 )
                 BasicComponent(
-                    title = "开源地址",
-                    endActions = {
-                        Text(
-                            text = "GitHub",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    },
-                    onClick = {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/Seyud/FreePPS"),
-                            )
-                        )
-                    },
+                    title = "关于 FreePPS",
+                    summary = "作者、开源地址与许可证",
+                    onClick = onAbout,
+                )
+            }
+        }
+
+        item {
+            Text(
+                text = "权限状态与刷新已移至首页",
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeSelector(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MiuixTheme.colorScheme.surface)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        themeTabs.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        if (selected) MiuixTheme.colorScheme.surfaceContainer
+                        else MiuixTheme.colorScheme.surface
+                    )
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (selected) MiuixTheme.colorScheme.onSurface
+                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }

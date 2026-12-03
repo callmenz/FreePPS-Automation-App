@@ -1,6 +1,5 @@
 package me.freepps.tile.ui.component
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +27,10 @@ fun TaskCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    Card(modifier = modifier.fillMaxWidth().clickable { onClick?.invoke() }) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        onClick = { onClick?.invoke() },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

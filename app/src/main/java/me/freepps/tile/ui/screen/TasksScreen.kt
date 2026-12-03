@@ -1,36 +1,48 @@
 package me.freepps.tile.ui.screen
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskUiModel
+import me.freepps.tile.ui.component.SectionTitle
 import me.freepps.tile.ui.component.TaskCard
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.roundToInt
 
 @Composable
 fun TasksScreen(
@@ -86,14 +98,14 @@ fun TasksScreen(
 
         item {
             Text(
-                text = "左滑任务卡可删除 · 长按可调整顺序",
+                text = "左滑任务卡可删除（需滑过卡片宽度的 60%）",
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
 
-        item { SmallTitle(text = "最近执行") }
+        item { SectionTitle("最近执行") }
 
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -112,7 +124,6 @@ fun TasksScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeTaskRow(
     task: TaskUiModel,
@@ -121,43 +132,83 @@ private fun SwipeTaskRow(
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
-            } else {
-                false
-            }
-        },
-    )
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFFFF3B30))
-                    .padding(end = 24.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Text(
-                    text = "删除",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-        },
+    val scope = rememberCoroutineScope()
+    var rowWidth by remember(task.id) { mutableFloatStateOf(0f) }
+    var offsetX by remember(task.id) { mutableFloatStateOf(0f) }
+    var deleting by remember(task.id) { mutableStateOf(false) }
+
+    // 必须滑过卡片宽度的 60% 才删除，且不再受滑动速度影响
+    val threshold = rowWidth * 0.6f
+
+    fun settleBack() {
+        scope.launch {
+            animate(offsetX, 0f, animationSpec = tween(220)) { value, _ -> offsetX = value }
+        }
+    }
+
+    fun deleteWithAnimation() {
+        if (deleting) return
+        deleting = true
+        scope.launch {
+            animate(offsetX, -rowWidth, animationSpec = tween(180)) { value, _ -> offsetX = value }
+            onDelete()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { rowWidth = it.width.toFloat() },
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                // 只在滑动时显示红色背景，静止时完全透明，避免卡片圆角边缘透出红色
+                .graphicsLayer {
+                    alpha = if (rowWidth > 0f) {
+                        (-offsetX / (rowWidth * 0.15f)).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                }
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFFFF3B30))
+                .padding(end = 24.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Text(
+                text = "删除",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
         TaskCard(
             task = task,
             place = place,
             onToggle = onToggle,
             onClick = onEdit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.roundToInt(), 0) }
+                .pointerInput(rowWidth) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (deleting || rowWidth <= 0f) return@detectHorizontalDragGestures
+                            change.consume()
+                            offsetX = (offsetX + dragAmount).coerceIn(-rowWidth, 0f)
+                        },
+                        onDragEnd = {
+                            if (!deleting && rowWidth > 0f) {
+                                if (-offsetX >= threshold) deleteWithAnimation() else settleBack()
+                            }
+                        },
+                        onDragCancel = {
+                            if (!deleting) settleBack()
+                        },
+                    )
+                },
         )
     }
 }

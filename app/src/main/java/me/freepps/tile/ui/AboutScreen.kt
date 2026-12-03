@@ -16,27 +16,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.freepps.tile.R
-import me.freepps.tile.icon.Back
-import me.freepps.tile.icon.MiuixIcons
+import me.freepps.tile.ui.component.PageTopBar
+import me.freepps.tile.ui.component.SectionTitle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TopAppBar
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val scrollBehavior = MiuixScrollBehavior()
 
     // 处理返回按键
     BackHandler {
@@ -45,27 +38,14 @@ fun AboutScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            PageTopBar(
                 title = stringResource(R.string.about),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.padding(start = 12.dp)
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Back,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                }
+                onBack = onBack,
             )
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = padding.calculateTopPadding() + 12.dp,
                 bottom = padding.calculateBottomPadding() + 12.dp
@@ -73,7 +53,10 @@ fun AboutScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                SmallTitle(text = stringResource(R.string.author))
+                SectionTitle(
+                    text = stringResource(R.string.author),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
             }
 
             item {
@@ -107,7 +90,10 @@ fun AboutScreen(onBack: () -> Unit) {
             }
 
             item {
-                SmallTitle(text = stringResource(R.string.project_info))
+                SectionTitle(
+                    text = stringResource(R.string.project_info),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
             }
 
             item {
@@ -131,7 +117,10 @@ fun AboutScreen(onBack: () -> Unit) {
             }
 
             item {
-                SmallTitle(text = stringResource(R.string.open_source_license))
+                SectionTitle(
+                    text = stringResource(R.string.open_source_license),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
             }
 
             item {
