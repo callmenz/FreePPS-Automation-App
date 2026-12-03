@@ -85,7 +85,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     BasicComponent(
                         title = "Seyud",
                         summary = "@Seyud",
-                        leftAction = {
+                        startAction = {
                             Image(
                                 painter = painterResource(id = R.drawable.author_avatar),
                                 contentDescription = stringResource(R.string.author_avatar_desc),

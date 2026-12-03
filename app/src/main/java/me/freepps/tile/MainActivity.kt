@@ -12,8 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
-import me.freepps.tile.ui.MainScreen
-import me.freepps.tile.ui.theme.FreePPSTheme
+import me.freepps.tile.ui.FreePPSApp
 
 class MainActivity : ComponentActivity() {
 
@@ -41,9 +40,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            FreePPSTheme {
-                MainScreen()
-            }
+            FreePPSApp()
         }
     }
 
