@@ -22,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -31,18 +33,24 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.freepps.tile.ui.component.LineGlyph
 import me.freepps.tile.ui.component.LineGlyphIcon
 import me.freepps.tile.ui.component.SectionTitle
+import me.freepps.tile.util.PpsState
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun HomeScreen(
+    ppsState: PpsState,
+    ppsBusy: Boolean,
+    ppsError: String?,
     rootAvailable: Boolean?,
     notificationGranted: Boolean,
+    onTogglePps: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
@@ -56,7 +64,16 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { StatusHeroCard(dark = dark) }
+        item {
+            StatusHeroCard(
+                ppsState = ppsState,
+                ppsBusy = ppsBusy,
+                ppsError = ppsError,
+                dark = dark,
+                onTogglePps = onTogglePps,
+                onRefresh = onRefresh,
+            )
+        }
 
         item {
             Column {
@@ -104,7 +121,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.size(12.dp))
                             Text(
-                                text = "刷新权限状态",
+                                text = "刷新权限与 PPS 状态",
                                 modifier = Modifier.weight(1f),
                                 fontSize = 14.sp,
                                 color = MiuixTheme.colorScheme.primary,
@@ -127,15 +144,15 @@ fun HomeScreen(
                     Column {
                         UsageRow(
                             glyph = LineGlyph.Tile,
-                            title = "添加磁贴",
-                            summary = "在控制中心添加 FreePPS 磁贴",
+                            title = "快捷磁贴",
+                            summary = "在控制中心添加 FreePPS 磁贴，点按即可切换",
                             iconColor = iconColor,
                         )
                         SectionDivider(color = dividerColor)
                         UsageRow(
                             glyph = LineGlyph.Toggle,
-                            title = "切换状态",
-                            summary = "点击磁贴快速切换 PPS 开关",
+                            title = "状态通知",
+                            summary = "开关状态变化后由磁贴服务更新通知",
                             iconColor = iconColor,
                         )
                     }
@@ -145,7 +162,7 @@ fun HomeScreen(
 
         item {
             Text(
-                text = "自动任务与地点在底部标签页管理",
+                text = "自动任务执行暂未接入，可在「任务」页预览配置",
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -155,14 +172,74 @@ fun HomeScreen(
 }
 
 @Composable
-private fun StatusHeroCard(dark: Boolean) {
-    val brush = if (dark) {
-        Brush.linearGradient(listOf(Color(0xFF12301B), Color(0xFF173B23)))
-    } else {
-        Brush.linearGradient(listOf(Color(0xFFEAF9EE), Color(0xFFD7F1DF)))
+private fun StatusHeroCard(
+    ppsState: PpsState,
+    ppsBusy: Boolean,
+    ppsError: String?,
+    dark: Boolean,
+    onTogglePps: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val locked = ppsState == PpsState.LOCKED
+    val paused = ppsState == PpsState.PAUSED
+    val known = locked || paused
+
+    val brush = when {
+        paused -> if (dark) {
+            Brush.linearGradient(listOf(Color(0xFF3A2A12), Color(0xFF4A3517)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFFFFF4E5), Color(0xFFFFE7C2)))
+        }
+
+        locked -> if (dark) {
+            Brush.linearGradient(listOf(Color(0xFF12301B), Color(0xFF173B23)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFFEAF9EE), Color(0xFFD7F1DF)))
+        }
+
+        else -> Brush.linearGradient(
+            listOf(
+                MiuixTheme.colorScheme.surfaceContainer,
+                MiuixTheme.colorScheme.surfaceContainerHigh,
+            )
+        )
     }
-    val ringColor = Color(0xFF34C759)
-    val labelColor = if (dark) Color(0xFF7ED99A) else Color(0xFF2E7D32)
+
+    val accent = when {
+        paused -> if (dark) Color(0xFFFFC46B) else Color(0xFFB45309)
+        locked -> if (dark) Color(0xFF7ED99A) else Color(0xFF2E7D32)
+        else -> MiuixTheme.colorScheme.primary
+    }
+
+    val label = when (ppsState) {
+        PpsState.LOCKED -> "PPS 状态正常"
+        PpsState.PAUSED -> "PPS 已暂停"
+        PpsState.MODULE_MISSING -> "FreePPS 模块未安装"
+        PpsState.ROOT_UNAVAILABLE -> "需要 Root 权限"
+        PpsState.UNKNOWN -> "PPS 状态未知"
+    }
+    val title = when (ppsState) {
+        PpsState.LOCKED -> "已锁定 PPS"
+        PpsState.PAUSED -> "PPS 已暂停"
+        PpsState.MODULE_MISSING -> "未检测到模块"
+        PpsState.ROOT_UNAVAILABLE -> "无法读取状态"
+        PpsState.UNKNOWN -> "正在检测 PPS"
+    }
+    val subtitle = when {
+        ppsError != null -> ppsError
+        known -> "由 FreePPS 模块实时反馈"
+        ppsState == PpsState.MODULE_MISSING -> "请安装 FreePPS 模块后重试"
+        ppsState == PpsState.ROOT_UNAVAILABLE -> "请授予 Root 权限后重试"
+        else -> "请检查 Root 权限与模块状态"
+    }
+    val hint = if (known) "自动任务执行暂未接入" else "点下方按钮重新检测"
+
+    val actionLabel = when {
+        ppsBusy -> "切换中…"
+        locked -> "暂停 PPS"
+        paused -> "锁定 PPS"
+        else -> "重新检测"
+    }
 
     Box(
         modifier = Modifier
@@ -170,33 +247,53 @@ private fun StatusHeroCard(dark: Boolean) {
             .clip(RoundedCornerShape(20.dp))
             .background(brush),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val center = Offset(
-                x = size.width - 18.dp.toPx(),
-                y = size.height * 0.74f,
-            )
-            val ringRadius = 64.dp.toPx()
-            val strokeWidth = 9.dp.toPx()
-            drawCircle(
-                color = ringColor.copy(alpha = if (dark) 0.22f else 0.28f),
-                radius = ringRadius,
-                center = center,
-                style = Stroke(width = strokeWidth),
-            )
-            val check = Path().apply {
-                moveTo(center.x - 30.dp.toPx(), center.y)
-                lineTo(center.x - 12.dp.toPx(), center.y + 18.dp.toPx())
-                lineTo(center.x + 18.dp.toPx(), center.y - 18.dp.toPx())
+        if (known) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val center = Offset(
+                    x = size.width - 18.dp.toPx(),
+                    y = size.height * 0.40f,
+                )
+                val ringRadius = 54.dp.toPx()
+                val strokeWidth = 8.5.dp.toPx()
+                drawCircle(
+                    color = accent.copy(alpha = if (dark) 0.22f else 0.28f),
+                    radius = ringRadius,
+                    center = center,
+                    style = Stroke(width = strokeWidth),
+                )
+                if (locked) {
+                    val check = Path().apply {
+                        moveTo(center.x - 30.dp.toPx(), center.y)
+                        lineTo(center.x - 12.dp.toPx(), center.y + 18.dp.toPx())
+                        lineTo(center.x + 18.dp.toPx(), center.y - 18.dp.toPx())
+                    }
+                    drawPath(
+                        path = check,
+                        color = accent.copy(alpha = if (dark) 0.45f else 0.50f),
+                        style = Stroke(
+                            width = strokeWidth,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                } else {
+                    val barWidth = 11.dp.toPx()
+                    val barHeight = 42.dp.toPx()
+                    val radius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    drawRoundRect(
+                        color = accent.copy(alpha = if (dark) 0.45f else 0.50f),
+                        topLeft = Offset(center.x - 18.dp.toPx(), center.y - barHeight / 2),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = radius,
+                    )
+                    drawRoundRect(
+                        color = accent.copy(alpha = if (dark) 0.45f else 0.50f),
+                        topLeft = Offset(center.x + 7.dp.toPx(), center.y - barHeight / 2),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = radius,
+                    )
+                }
             }
-            drawPath(
-                path = check,
-                color = ringColor.copy(alpha = if (dark) 0.45f else 0.50f),
-                style = Stroke(
-                    width = strokeWidth,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
-            )
         }
 
         Column(modifier = Modifier.padding(16.dp)) {
@@ -205,35 +302,63 @@ private fun StatusHeroCard(dark: Boolean) {
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(ringColor),
+                        .background(accent),
                 )
                 Spacer(modifier = Modifier.size(8.dp))
                 Text(
-                    text = "PPS 状态正常",
+                    text = label,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = labelColor,
+                    color = accent,
                 )
             }
             Text(
-                text = "已锁定 PPS",
+                text = title,
                 modifier = Modifier.padding(top = 7.dp),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = MiuixTheme.colorScheme.onSurface,
             )
             Text(
-                text = "当前 WiFi：MyHome · 地点：家",
+                text = subtitle,
                 modifier = Modifier.padding(top = 8.dp),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "下次任务：今天 22:30 · 暂停 PPS",
+                text = hint,
                 modifier = Modifier.padding(top = 3.dp),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+                    .clickable(enabled = !ppsBusy) {
+                        if (known) onTogglePps() else onRefresh()
+                    }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (ppsBusy) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        accent
+                    },
+                )
+            }
         }
     }
 }

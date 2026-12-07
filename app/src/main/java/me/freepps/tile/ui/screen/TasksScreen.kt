@@ -67,6 +67,14 @@ fun TasksScreen(
             )
         }
 
+        item {
+            Text(
+                text = "自动任务执行暂未接入，当前仅预览配置",
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+
         itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
             val place = places.firstOrNull { it.id == task.placeId }
             SwipeTaskRow(

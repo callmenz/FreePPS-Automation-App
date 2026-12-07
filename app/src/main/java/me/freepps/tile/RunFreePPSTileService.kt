@@ -21,6 +21,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import me.freepps.tile.data.AppPreferences
+import me.freepps.tile.util.NotificationState
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.text.SimpleDateFormat
@@ -31,7 +33,6 @@ class RunFreePPSTileService : TileService() {
     private val prefsFileName = "tile_prefs"
     private val tileStateKey = "tile_state"
     private val tileTimeKey = "tile_time"
-    private val notificationClosedKey = "notification_closed"
     private val channelId = "freepps_status_channel"
 
     override fun onStartListening() {
@@ -39,8 +40,9 @@ class RunFreePPSTileService : TileService() {
         try {
             // 实时查询 FreePPS 状态
             val statusMessage = updateTileStateFromFile()
-            // 只有在通知未被用户手动关闭时才显示
-            if (!isNotificationClosed()) {
+            broadcastFreeValueChanged(readFreeValue())
+            // 用户可在设置中关闭状态通知；磁贴本身始终可用
+            if (NotificationState.isEnabled(this)) {
                 updateNotification(statusMessage)
             }
         } catch (e: Exception) {
@@ -60,7 +62,11 @@ class RunFreePPSTileService : TileService() {
 
     private fun toggleTileState() {
         try {
-            executeScript("sh /data/adb/modules/FreePPS/action.sh")
+            // 直接写 free 文件，避免依赖模块 action.sh（如脚本换行/权限异常）
+            val current = readFreeValue()
+            val target = if (current == "1") "0" else "1"
+            executeScript("printf '$target' > /data/adb/modules/FreePPS/free")
+            broadcastFreeValueChanged(target)
             checkAndUpdateFreePPSStatus()
         } catch (e: Exception) {
             Log.e("toggleTileState", "Error toggling tile state", e)
@@ -104,8 +110,7 @@ class RunFreePPSTileService : TileService() {
                         checkAndUpdateFreePPSStatus()
                     }
                     "me.freepps.tile.FREEPPS_UPDATE" -> {
-                        executeScript("sh /data/adb/modules/FreePPS/action.sh")
-                        checkAndUpdateFreePPSStatus()
+                        toggleTileState()
                     }
                     "me.freepps.tile.FREEPPS_ON" -> {
                         onClick()
@@ -113,8 +118,14 @@ class RunFreePPSTileService : TileService() {
                     "me.freepps.tile.RESTORE_TILE_STATE" -> {
                         restoreTileStateAndNotification()
                     }
-                    "me.freepps.tile.FREEPPS_REFRESH_STATE" -> {
+                    NotificationState.ACTION_REFRESH -> {
                         refreshTileAndNotification()
+                    }
+                    NotificationState.ACTION_ENABLE -> {
+                        enableNotification()
+                    }
+                    NotificationState.ACTION_DISABLE -> {
+                        disableNotification()
                     }
                     else -> {
                         Log.w("OnStartCommand", "Unknown action: ${it.action}")
@@ -147,9 +158,11 @@ class RunFreePPSTileService : TileService() {
             val currentTime = getCurrentTime()
             saveTileState(newState, currentTime)
             qsTile.updateTile()
-            // 状态改变时重新启用通知并显示
-            setNotificationClosed(false)
-            updateNotification(getLastToastMessage())
+            broadcastFreeValueChanged(freeValue)
+            // 状态改变时按开关设置显示通知
+            if (NotificationState.isEnabled(this)) {
+                updateNotification(getLastToastMessage())
+            }
         } catch (e: Exception) {
             Log.e("checkAndUpdateFreePPSStatus", "Error checking freepps status", e)
             handleError(e, "Error checking freepps status")
@@ -269,31 +282,12 @@ class RunFreePPSTileService : TileService() {
         }
     }
     
-    private fun isNotificationClosed(): Boolean {
-        return try {
-            getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
-                .getBoolean(notificationClosedKey, false)
-        } catch (e: Exception) {
-            Log.e("isNotificationClosed", "Error checking notification closed state", e)
-            false
-        }
-    }
-    
-    private fun setNotificationClosed(closed: Boolean) {
-        try {
-            getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
-                .edit().putBoolean(notificationClosedKey, closed).apply()
-        } catch (e: Exception) {
-            Log.e("setNotificationClosed", "Error setting notification closed state", e)
-        }
-    }
-    
     private fun restoreTileStateAndNotification() {
         try {
             val (savedState) = loadTileState()
             qsTile.state = savedState
             qsTile.updateTile()
-            if (!isNotificationClosed()) {
+            if (NotificationState.isEnabled(this)) {
                 updateNotification(getLastToastMessage())
             }
         } catch (e: Exception) {
@@ -305,10 +299,30 @@ class RunFreePPSTileService : TileService() {
         try {
             Log.d("refreshTileAndNotification", "Manual refresh triggered")
             val statusMessage = updateTileStateFromFile()
-            updateNotification(statusMessage)
+            broadcastFreeValueChanged(readFreeValue())
+            if (NotificationState.isEnabled(this)) {
+                updateNotification(statusMessage)
+            }
         } catch (e: Exception) {
             Log.e("refreshTileAndNotification", "Error refreshing tile and notification", e)
         }
+    }
+
+    private fun broadcastFreeValueChanged(value: String) {
+        val intent = Intent(NotificationState.ACTION_STATE_CHANGED)
+            .setPackage(packageName)
+            .putExtra(NotificationState.EXTRA_FREE_VALUE, value)
+        sendBroadcast(intent)
+    }
+
+    private fun enableNotification() {
+        updateNotification(getLastToastMessage())
+    }
+
+    private fun disableNotification() {
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(NotificationState.NOTIFICATION_ID)
+        stopForeground(true)
     }
 
     private fun createNotificationChannel() {
@@ -376,10 +390,10 @@ class RunFreePPSTileService : TileService() {
                 .build()
 
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.notify(1, notification)
+            notificationManager.notify(NotificationState.NOTIFICATION_ID, notification)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForeground(1, notification)
+                startForeground(NotificationState.NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
             Log.e("updateNotification", "Error updating notification", e)
@@ -423,20 +437,15 @@ class NotificationClickReceiver : BroadcastReceiver() {
                 }
                 "me.freepps.tile.FREEPPS_REFRESH" -> {
                     Log.d("NotificationClickReceiver", "Refresh notification clicked")
-                    // 触发刷新服务
-                    val refreshIntent = Intent(context, RunFreePPSTileService::class.java).apply {
-                        action = "me.freepps.tile.FREEPPS_REFRESH_STATE"
-                    }
+                    val refreshIntent = NotificationState.refreshIntent(context)
                     context.startService(refreshIntent)
                 }
                 "me.freepps.tile.FREEPPS_CLOSE_NOTIFICATION" -> {
                     Log.d("NotificationClickReceiver", "Close notification clicked")
-                    // 记录用户手动关闭了通知
-                    val sharedPreferences = context.getSharedPreferences("tile_prefs", Context.MODE_PRIVATE)
-                    sharedPreferences.edit().putBoolean("notification_closed", true).apply()
-                    // 取消通知
-                    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    notificationManager.cancel(1)
+                    AppPreferences.saveNotificationEnabled(context, false)
+                    NotificationState.broadcastPreferencesChanged(context)
+                    val disableIntent = NotificationState.disabledIntent(context)
+                    context.startService(disableIntent)
                 }
             }
         } catch (e: Exception) {

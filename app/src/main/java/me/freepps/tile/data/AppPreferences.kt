@@ -7,6 +7,16 @@ object AppPreferences {
     private const val FILE = "settings_prefs"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_TRAVEL = "travel_mode"
+    private const val KEY_NOTIFICATION_ENABLED = "notification_enabled"
+
+    fun loadNotificationEnabled(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_NOTIFICATION_ENABLED, false)
+
+    fun saveNotificationEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_NOTIFICATION_ENABLED, enabled).apply()
+    }
 
     fun loadThemeMode(context: Context): ThemeMode {
         val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
