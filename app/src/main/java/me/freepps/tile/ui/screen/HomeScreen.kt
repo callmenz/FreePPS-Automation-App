@@ -162,7 +162,7 @@ fun HomeScreen(
 
         item {
             Text(
-                text = "自动任务执行暂未接入，可在「任务」页预览配置",
+                text = "自动任务由模块按 WiFi 事件与本地时间触发，无秒级轮询",
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -182,6 +182,7 @@ private fun StatusHeroCard(
 ) {
     val locked = ppsState == PpsState.LOCKED
     val paused = ppsState == PpsState.PAUSED
+    val disabled = ppsState == PpsState.DISABLED
     val known = locked || paused
 
     val brush = when {
@@ -214,6 +215,7 @@ private fun StatusHeroCard(
     val label = when (ppsState) {
         PpsState.LOCKED -> "PPS 状态正常"
         PpsState.PAUSED -> "PPS 已暂停"
+        PpsState.DISABLED -> "模块已被管理器禁用"
         PpsState.MODULE_MISSING -> "FreePPS 模块未安装"
         PpsState.ROOT_UNAVAILABLE -> "需要 Root 权限"
         PpsState.UNKNOWN -> "PPS 状态未知"
@@ -221,18 +223,24 @@ private fun StatusHeroCard(
     val title = when (ppsState) {
         PpsState.LOCKED -> "已锁定 PPS"
         PpsState.PAUSED -> "PPS 已暂停"
+        PpsState.DISABLED -> "模块已禁用"
         PpsState.MODULE_MISSING -> "未检测到模块"
         PpsState.ROOT_UNAVAILABLE -> "无法读取状态"
         PpsState.UNKNOWN -> "正在检测 PPS"
     }
     val subtitle = when {
         ppsError != null -> ppsError
+        ppsState == PpsState.DISABLED -> "请在 KernelSU/Magisk 中启用模块"
         known -> "由 FreePPS 模块实时反馈"
         ppsState == PpsState.MODULE_MISSING -> "请安装 FreePPS 模块后重试"
         ppsState == PpsState.ROOT_UNAVAILABLE -> "请授予 Root 权限后重试"
         else -> "请检查 Root 权限与模块状态"
     }
-    val hint = if (known) "自动任务执行暂未接入" else "点下方按钮重新检测"
+    val hint = when {
+        disabled -> "启用模块后自动恢复，无需重启 App"
+        known -> "自动任务按 WiFi 事件与本地时间触发"
+        else -> "点下方按钮重新检测"
+    }
 
     val actionLabel = when {
         ppsBusy -> "切换中…"

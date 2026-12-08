@@ -4,12 +4,13 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"
                      android:permissionGroup="android.permission-group.NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="me.freepps.tile.FREEPPS_NOTIFICATION_PERMISSION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- 仅用于监听网络切换后刷新当前 WiFi 信息 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -39,24 +40,14 @@
             </intent-filter>
         </service>
 
+        <!-- 仅接收本 App 显式 PendingIntent 的通知操作 -->
         <receiver android:name=".NotificationClickReceiver"
                   android:enabled="true"
-                  android:exported="true"
-                  android:permission="me.freepps.tile.FREEPPS_NOTIFICATION_PERMISSION">
+                  android:exported="false">
             <intent-filter>
                 <action android:name="me.freepps.tile.FREEPPS_NOTIFICATION_CLICKED" />
-            </intent-filter>
-        </receiver>
-        
-        <receiver
-            android:name=".BootReceiver"
-            android:enabled="true"
-            android:exported="false"
-            android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="me.freepps.tile.FREEPPS_REFRESH" />
+                <action android:name="me.freepps.tile.FREEPPS_CLOSE_NOTIFICATION" />
             </intent-filter>
         </receiver>
 

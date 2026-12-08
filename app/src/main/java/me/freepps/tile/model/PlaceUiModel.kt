@@ -5,4 +5,5 @@ data class PlaceUiModel(
     val name: String,
     val ssid: String,
     val bssids: List<String>,
+    val bssidCheck: Boolean = true,
 )

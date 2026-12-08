@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// 发布签名：keystore.properties 只放在仓库根目录（已在 .gitignore 中忽略）。
+// 缺少或字段不全时 release 构建必须失败，避免产出 unsigned APK；debug 构建不受影响。
+val keystoreProperties = rootProject.file("keystore.properties")
+val keystoreRequiredKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val keystoreProps = Properties()
+if (keystoreProperties.exists()) {
+    keystoreProperties.inputStream().use { keystoreProps.load(it) }
+}
+val keystoreMissingKeys = keystoreRequiredKeys.filter { keystoreProps.getProperty(it).isNullOrBlank() }
 
 android {
     namespace = "me.freepps.tile"
@@ -12,13 +24,25 @@ android {
         applicationId = "me.freepps.tile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.1.0"
+        versionCode = 20261208
+        versionName = "1.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // 发布签名：只有仓库根目录提供完整 keystore.properties 时才启用，避免把密钥写进仓库。
+    signingConfigs {
+        if (keystoreProperties.exists() && keystoreMissingKeys.isEmpty()) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
         }
     }
 
@@ -28,6 +52,9 @@ android {
             versionNameSuffix = "-dev"
         }
         release {
+            if (keystoreProperties.exists() && keystoreMissingKeys.isEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -51,6 +78,26 @@ android {
         warningsAsErrors = false
         abortOnError = false
         disable += "NullSafeMutableLiveData"
+    }
+}
+
+// release 任务执行前强制校验签名配置：缺少 keystore.properties 时抛 GradleException，
+// 不再静默产出 unsigned APK；debug 任务名称不含 Release，因此不受影响。
+tasks.configureEach {
+    if (name.contains("Release")) {
+        doFirst {
+            if (!keystoreProperties.exists()) {
+                throw GradleException(
+                    "release 构建缺少 ${keystoreProperties.path}：" +
+                        "请提供 storeFile/storePassword/keyAlias/keyPassword，或改用 debug 构建。"
+                )
+            }
+            if (keystoreMissingKeys.isNotEmpty()) {
+                throw GradleException(
+                    "keystore.properties 缺少字段: ${keystoreMissingKeys.joinToString(", ")}"
+                )
+            }
+        }
     }
 }
 

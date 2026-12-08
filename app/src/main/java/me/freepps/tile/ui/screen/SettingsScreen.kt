@@ -14,12 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,24 +22,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.ThemeMode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import me.freepps.tile.ui.component.AppDialog
 import me.freepps.tile.ui.component.SectionTitle
-import me.freepps.tile.util.RootUtils
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val themeTabs = listOf("跟随系统", "浅色", "深色")
-
-private fun intervalLabel(seconds: Int): String =
-    if (seconds >= 60 && seconds % 60 == 0) "${seconds / 60} 分钟" else "$seconds 秒"
 
 @Composable
 fun SettingsScreen(
@@ -64,51 +47,6 @@ fun SettingsScreen(
     val versionName = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty()
-
-    val scope = rememberCoroutineScope()
-    var intervalSeconds by remember { mutableStateOf<Int?>(null) }
-    var showIntervalDialog by remember { mutableStateOf(false) }
-    var intervalMessage by remember { mutableStateOf<String?>(null) }
-    var intervalBusy by remember { mutableStateOf(false) }
-    var customIntervalText by remember { mutableStateOf("") }
-
-    fun selectInterval(seconds: Int) {
-        if (intervalBusy) return
-        scope.launch {
-            intervalBusy = true
-            intervalMessage = null
-            val result = withContext(Dispatchers.IO) {
-                RootUtils.setWifiProbeInterval(seconds).mapCatching {
-                    RootUtils.restartWifiProbeIfRunning().getOrThrow()
-                    seconds
-                }
-            }
-            result
-                .onSuccess {
-                    intervalSeconds = it
-                    showIntervalDialog = false
-                }
-                .onFailure {
-                    intervalMessage = it.message ?: "设置采样间隔失败"
-                }
-            intervalBusy = false
-        }
-    }
-
-    fun applyCustomInterval() {
-        val value = customIntervalText.toIntOrNull()
-        if (value == null || value !in 10..3600) {
-            intervalMessage = "请输入 10–3600 秒"
-            return
-        }
-        selectInterval(value)
-    }
-
-    LaunchedEffect(Unit) {
-        intervalSeconds = withContext(Dispatchers.IO) {
-            RootUtils.getWifiProbeInterval().getOrNull()
-        }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -168,7 +106,7 @@ fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 BasicComponent(
                     title = "出差模式",
-                    summary = "暂停全部自动任务，自动任务接入后生效",
+                    summary = "暂停全部自动任务，手动操作与磁贴仍可用",
                     endActions = {
                         Switch(
                             checked = travelMode,
@@ -184,25 +122,9 @@ fun SettingsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 BasicComponent(
-                    title = "WiFi 识别日志",
-                    summary = "查看模块采集的 SSID/BSSID 与连接状态",
+                    title = "自动任务日志",
+                    summary = "查看 WiFi 事件、任务执行记录与监听状态",
                     onClick = onModuleLog,
-                )
-                BasicComponent(
-                    title = "WiFi 采样间隔",
-                    summary = "连续采样时每隔多久检查一次",
-                    endActions = {
-                        Text(
-                            text = intervalSeconds?.let { intervalLabel(it) } ?: "—",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    },
-                    onClick = {
-                        customIntervalText = intervalSeconds?.toString().orEmpty()
-                        intervalMessage = null
-                        showIntervalDialog = true
-                    },
                 )
             }
         }
@@ -231,114 +153,12 @@ fun SettingsScreen(
 
         item {
             Text(
-                text = "Root 权限状态请在首页查看与刷新",
+                text = "自动任务基于系统 WiFi 事件触发，无定时轮询；Root 权限状态请在首页查看与刷新",
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-    }
-
-    AppDialog(
-        show = showIntervalDialog,
-        title = "WiFi 采样间隔",
-        summary = "修改后立即应用；连续采样运行中会自动重启采样进程",
-        onDismiss = { showIntervalDialog = false },
-    ) {
-        Column {
-            Text(
-                text = "常用间隔",
-                fontSize = 11.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(15, 30, 60, 300).forEach { seconds ->
-                    IntervalPreset(
-                        seconds = seconds,
-                        selected = intervalSeconds == seconds,
-                        modifier = Modifier.weight(1f),
-                        onClick = { selectInterval(seconds) },
-                    )
-                }
-            }
-
-            TextField(
-                value = customIntervalText,
-                onValueChange = { input ->
-                    if (input.length <= 4 && input.all { it.isDigit() }) {
-                        customIntervalText = input
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                label = "自定义间隔（秒）",
-            )
-            Text(
-                text = "范围 10–3600 秒",
-                modifier = Modifier.padding(top = 4.dp),
-                fontSize = 10.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Button(
-                onClick = { applyCustomInterval() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                enabled = !intervalBusy &&
-                    (customIntervalText.toIntOrNull()?.let { it in 10..3600 } == true),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(
-                    text = "应用自定义间隔",
-                    fontSize = 14.sp,
-                )
-            }
-            intervalMessage?.let {
-                Text(
-                    text = it,
-                    modifier = Modifier.padding(top = 8.dp),
-                    fontSize = 11.5.sp,
-                    color = MiuixTheme.colorScheme.error,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun IntervalPreset(
-    seconds: Int,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) MiuixTheme.colorScheme.primaryContainer
-                else MiuixTheme.colorScheme.secondaryContainer
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = intervalLabel(seconds),
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = if (selected) {
-                MiuixTheme.colorScheme.onPrimaryContainer
-            } else {
-                MiuixTheme.colorScheme.onSecondaryContainer
-            },
-        )
     }
 }
 

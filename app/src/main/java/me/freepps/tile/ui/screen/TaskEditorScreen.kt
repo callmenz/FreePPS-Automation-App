@@ -75,7 +75,10 @@ fun TaskEditorScreen(
     )
 
     val selectedPlace = places.firstOrNull { it.id == placeId }
-    val canSave = name.isNotBlank() && (trigger == TaskTrigger.TIME || placeId != null)
+    val canSave = name.isNotBlank() && (
+        trigger == TaskTrigger.TIME ||
+            (placeId != null && places.any { it.id == placeId })
+        )
 
     Scaffold(
         topBar = {

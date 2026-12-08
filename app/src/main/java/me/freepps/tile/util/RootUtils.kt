@@ -1,16 +1,12 @@
 package me.freepps.tile.util
 
+import me.freepps.tile.model.WifiConnectionInfo
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 object RootUtils {
-    const val WIFI_PROBE_LOG_PATH = "/data/adb/modules/FreePPS/logs/wifi_probe.log"
-    const val WIFI_PROBE_EXPORT_PATH = "/sdcard/Download/FreePPS_wifi_probe.log"
-    private const val WIFI_PROBE_SCRIPT_PATH = "/data/adb/modules/FreePPS/wifi_probe.sh"
-    private const val WIFI_PROBE_DISABLE_PATH = "/data/adb/modules/FreePPS/wifi_probe.disabled"
-    private const val WIFI_PROBE_PID_PATH = "/data/adb/modules/FreePPS/wifi_probe.pid"
-    private const val WIFI_PROBE_INTERVAL_PATH = "/data/adb/modules/FreePPS/wifi_probe.interval"
-    const val DEFAULT_WIFI_PROBE_INTERVAL = 30
+    private const val MODULE_DIR = "/data/adb/modules/FreePPS"
+    private const val CONTROL = "$MODULE_DIR/control.sh"
 
     fun isRootAvailable(): Boolean {
         return try {
@@ -19,7 +15,7 @@ object RootUtils {
                 .start()
             val finished = process.waitFor(3, TimeUnit.SECONDS)
             if (!finished) {
-                process.destroy()
+                process.destroyForcibly()
                 return false
             }
             val output = process.inputStream.bufferedReader().readText().trim()
@@ -29,121 +25,131 @@ object RootUtils {
         }
     }
 
+    /**
+     * 读取当前 WiFi 连接信息。仅执行固定的系统命令，不接受外部输入。
+     */
+    fun getCurrentWifiInfo(): Result<WifiConnectionInfo> {
+        return runRootCommand(command = "cmd wifi status", timeoutSeconds = 6).map { output ->
+            val ssid = extractSsid(output).replace("\r", "").replace("\n", " ")
+            // 优先取带 BSSID 标签的值，避免误取输出里的其他 MAC
+            val labeledBssid = Regex("""BSSID:\s*([0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5})""")
+                .find(output)?.groupValues?.get(1)
+            val bssid = labeledBssid
+                ?: Regex("""([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}""").find(output)?.value.orEmpty()
+            val stateLine = output.lineSequence().firstOrNull().orEmpty().trim()
+            val state = when {
+                stateLine.contains("disabled", ignoreCase = true) -> "disabled"
+                stateLine.contains("enabled", ignoreCase = true) -> "enabled"
+                else -> ""
+            }
+            val unknown = ssid.equals("<unknown ssid>", ignoreCase = true) ||
+                ssid.equals("<empty>", ignoreCase = true)
+            val connected = ssid.isNotBlank() && !unknown
+            WifiConnectionInfo(
+                ssid = if (connected) ssid else "",
+                bssid = if (connected) bssid else "",
+                state = state,
+                connected = connected,
+            )
+        }
+    }
 
-
+    private fun extractSsid(output: String): String {
+        val quoted = Regex("""SSID:\s*"([^"]*)"""").find(output)?.groupValues?.get(1)
+        if (!quoted.isNullOrBlank()) return quoted
+        val plain = Regex("""SSID:\s*([^,\r\n]+)""").find(output)?.groupValues?.get(1)?.trim()
+        if (!plain.isNullOrBlank()) return plain
+        return Regex("""connected to "([^"]*)"""").find(output)?.groupValues?.get(1).orEmpty()
+    }
 
     /**
-     * 连续采样状态：running / disabled / stopped。
+     * 手动切换后记录保护时间戳，由模块 control.sh 统一写入。
      */
-    fun getWifiProbeStatus(): Result<String> {
+    fun setManualTimestamp(epochSeconds: Long): Result<String> =
+        runRootCommand("sh $CONTROL set-manual $epochSeconds", timeoutSeconds = 8)
+
+    /**
+     * 通过模块唯一入口切换 PPS（读取、写入、回读与保护时间由 control.sh 完成）。
+     */
+    fun controlAction(action: String): Result<String> =
+        runRootCommand("sh $CONTROL action $action manual", timeoutSeconds = 10)
+
+    /**
+     * 一次 su 提交完整配置快照（tasks/places/settings）。
+     * bundle 每行为 kind:base64，由 control.sh apply-all 校验后原子替换。
+     * 通过 stdin 写入，避免超过内核单个 argv 参数 128KB 的限制。
+     */
+    fun applyConfigBundle(bundle: String): Result<String> =
+        runRootCommandWithInput(
+            command = "sh $CONTROL apply-all",
+            input = bundle,
+            timeoutSeconds = 30,
+        )
+
+    /**
+     * 通用：通过 root 读取文件末尾内容。文件不存在时返回空内容而不是失败。
+     */
+    fun readRootFile(path: String, maxLines: Int = 500): Result<String> {
+        val lines = maxLines.coerceIn(1, 5000)
+        if (path.contains('\'')) {
+            return Result.failure(IllegalArgumentException("路径包含非法字符"))
+        }
         return runRootCommand(
-            command = "if [ -f $WIFI_PROBE_DISABLE_PATH ]; then echo disabled; " +
-                "elif [ -f $WIFI_PROBE_PID_PATH ] && kill -0 \$(cat $WIFI_PROBE_PID_PATH 2>/dev/null) 2>/dev/null; then echo running; " +
-                "else echo stopped; fi",
+            command = "if [ -f '$path' ]; then tail -n $lines '$path'; fi; true",
             timeoutSeconds = 6,
         )
     }
 
     /**
-     * 恢复后台连续采样。停止标记会被清除。
+     * 读取文本文件及其轮转文件（path.1）。只用于日志展示。
      */
-    fun startWifiProbe(): Result<String> {
+    fun readRootFileWithRotation(path: String, maxLines: Int = 500): Result<String> {
+        val lines = maxLines.coerceIn(1, 5000)
+        if (path.contains('\'')) {
+            return Result.failure(IllegalArgumentException("路径包含非法字符"))
+        }
         return runRootCommand(
-            command = "rm -f $WIFI_PROBE_DISABLE_PATH; " +
-                "nohup sh $WIFI_PROBE_SCRIPT_PATH >/dev/null 2>&1 & " +
-                "sleep 0.5; echo started",
+            command = "if [ -f '$path.1' ]; then tail -n $lines '$path.1'; fi; " +
+                "if [ -f '$path' ]; then tail -n $lines '$path'; fi; true",
             timeoutSeconds = 8,
         )
     }
 
     /**
-     * 停止后台连续采样；已写入的日志保留。
+     * 通过 root 以 base64 读取文件原始字节，避免 su 输出的行尾裁剪破坏首尾空格。
+     * 文件不存在时返回空字符串。
      */
-    fun stopWifiProbe(): Result<String> {
-        return runRootCommand(
-            command = "touch $WIFI_PROBE_DISABLE_PATH; " +
-                "kill \$(cat $WIFI_PROBE_PID_PATH 2>/dev/null) 2>/dev/null; echo stopped",
-            timeoutSeconds = 6,
-        )
-    }
-
-
-
-    fun getWifiProbeInterval(): Result<Int> {
-        return runRootCommand(
-            command = "if [ -f $WIFI_PROBE_INTERVAL_PATH ]; then cat $WIFI_PROBE_INTERVAL_PATH; " +
-                "else echo $DEFAULT_WIFI_PROBE_INTERVAL; fi",
-            timeoutSeconds = 6,
-        ).map { output ->
-            output.trim().toIntOrNull()
-                ?.coerceIn(10, 3600)
-                ?: DEFAULT_WIFI_PROBE_INTERVAL
+    fun readRootFileBase64(path: String): Result<String> {
+        if (path.contains('\'')) {
+            return Result.failure(IllegalArgumentException("路径包含非法字符"))
         }
-    }
-
-    fun setWifiProbeInterval(seconds: Int): Result<String> {
-        val value = seconds.coerceIn(10, 3600)
         return runRootCommand(
-            command = "printf '%s' $value > $WIFI_PROBE_INTERVAL_PATH && echo $value",
-            timeoutSeconds = 6,
-        )
-    }
-
-    /**
-     * 如果连续采样正在运行，重启一次以立即应用新的采样间隔。
-     */
-    fun restartWifiProbeIfRunning(): Result<String> {
-        val status = getWifiProbeStatus().getOrNull()?.trim()
-        if (status != "running") return Result.success("not running")
-        return stopWifiProbe().mapCatching {
-            startWifiProbe().getOrThrow()
-        }
-    }
-
-    /**
-     * 清空模块 WiFi 诊断日志。
-     */
-    fun clearWifiProbeLog(): Result<String> {
-        return runRootCommand(
-            command = "printf '' > $WIFI_PROBE_LOG_PATH && echo cleared",
-            timeoutSeconds = 6,
-        )
-    }
-
-    /**
-     * 将模块日志复制到下载目录，便于用文件管理器或 adb 取出。
-     */
-    fun exportWifiProbeLog(): Result<String> {
-        return runRootCommand(
-            command = "cp -f $WIFI_PROBE_LOG_PATH $WIFI_PROBE_EXPORT_PATH && " +
-                "chmod 0644 $WIFI_PROBE_EXPORT_PATH && echo exported",
+            command = "if [ -f '$path' ]; then base64 '$path' 2>/dev/null; fi; true",
             timeoutSeconds = 10,
-        )
-    }
-
-    /**
-     * 读取模块采集的 WiFi 诊断日志。
-     * 命令与路径固定，不接受外部输入。
-     */
-    fun readWifiProbeLog(maxLines: Int = 1000): Result<String> {
-        val lines = maxLines.coerceIn(1, 5000)
-        return runRootCommand(
-            command = "tail -n $lines $WIFI_PROBE_LOG_PATH",
-            timeoutSeconds = 6,
-        )
-    }
-
-    /**
-     * 立即触发一次模块侧 WiFi 采样，供诊断页面手动使用。
-     */
-    fun runWifiProbeOnce(): Result<String> {
-        return runRootCommand(
-            command = "sh $WIFI_PROBE_SCRIPT_PATH once",
-            timeoutSeconds = 15,
-        )
+        ).mapCatching { encoded ->
+            val clean = encoded.filterNot { it.isWhitespace() }
+            if (clean.isEmpty()) {
+                ""
+            } else {
+                val bytes = android.util.Base64.decode(clean, android.util.Base64.DEFAULT)
+                String(bytes, Charsets.UTF_8)
+            }
+        }
     }
 
     internal fun runRootCommand(command: String, timeoutSeconds: Long): Result<String> = runCatching {
+        executeRootCommand(command, input = null, timeoutSeconds = timeoutSeconds)
+    }
+
+    internal fun runRootCommandWithInput(
+        command: String,
+        input: String,
+        timeoutSeconds: Long,
+    ): Result<String> = runCatching {
+        executeRootCommand(command, input, timeoutSeconds)
+    }
+
+    private fun executeRootCommand(command: String, input: String?, timeoutSeconds: Long): String {
         val process = ProcessBuilder("su", "-c", command)
             .redirectErrorStream(true)
             .start()
@@ -157,19 +163,38 @@ object RootUtils {
                 }
             }
         }
+        val writer = input?.let { payload ->
+            thread(isDaemon = true, name = "root-command-writer") {
+                runCatching {
+                    process.outputStream.bufferedWriter().use { stream ->
+                        stream.write(payload)
+                        stream.flush()
+                    }
+                }
+            }
+        }
 
         if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-            process.destroy()
-            reader.join(500)
-            error("Root 命令执行超时")
+            // 超时后强制结束 su 及其子进程，且不返回任何部分输出
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            runCatching { process.inputStream.close() }
+            runCatching { process.outputStream.close() }
+            reader.join(1000)
+            writer?.join(1000)
+            error("Root 命令执行超时（${timeoutSeconds}s）")
         }
-        reader.join(1500)
+        writer?.join(2000)
+        reader.join(3000)
+        if (reader.isAlive) {
+            error("Root 命令输出读取超时")
+        }
 
         val output = outputBuffer.toString().trim()
-        if (process.exitValue() != 0) {
-            error(output.ifBlank { "Root 命令执行失败（退出码 ${process.exitValue()}）" })
+        val exitCode = process.exitValue()
+        if (exitCode != 0) {
+            error(output.ifBlank { "Root 命令执行失败（退出码 $exitCode）" })
         }
-        output
+        return output
     }
 }
-

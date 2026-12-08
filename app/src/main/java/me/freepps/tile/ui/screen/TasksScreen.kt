@@ -69,7 +69,7 @@ fun TasksScreen(
 
         item {
             Text(
-                text = "自动任务执行暂未接入，当前仅预览配置",
+                text = "自动任务由模块按 WiFi 事件和本地时间触发",
                 fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -118,10 +118,10 @@ fun TasksScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 BasicComponent(
-                    title = "今天 07:00 · 工作日早上开启",
+                    title = "暂无执行记录",
                     endActions = {
                         Text(
-                            text = "已锁定",
+                            text = "见「设置 → 自动任务日志」",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

@@ -22,6 +22,7 @@
     <string name="toggle_status">切换状态</string>
     <string name="pps_locked">✅锁定PPS支持⚡</string>
     <string name="pps_paused">⏸️PPS已暂停💤</string>
+    <string name="pps_state_unavailable">无法读取 PPS 状态</string>
     <string name="freepps_status">FreePPS 状态</string>
     <string name="toggle">切换</string>
     <string name="refresh">刷新</string>

@@ -9,6 +9,7 @@ import me.freepps.tile.RunFreePPSTileService
 enum class PpsState {
     LOCKED,
     PAUSED,
+    DISABLED,
     MODULE_MISSING,
     ROOT_UNAVAILABLE,
     UNKNOWN,
@@ -19,27 +20,25 @@ enum class PpsState {
  */
 object PpsController {
     private const val MODULE_DIR = "/data/adb/modules/FreePPS"
-    private const val FREE_FILE = "$MODULE_DIR/free"
+    private const val CONTROL = "$MODULE_DIR/control.sh"
     private const val MODULE_MISSING_MARK = "__FREEPPS_MODULE_MISSING__"
     private const val ACTION_REFRESH_TILE = "me.freepps.tile.FREEPPS_REFRESH_STATE"
 
     suspend fun read(): PpsState = withContext(Dispatchers.IO) { readBlocking() }
 
     suspend fun toggle(): Result<PpsState> = withContext(Dispatchers.IO) {
-        when (val current = readBlocking()) {
+        when (readBlocking()) {
             PpsState.MODULE_MISSING -> Result.failure(IllegalStateException("未检测到 FreePPS 模块"))
             PpsState.ROOT_UNAVAILABLE -> Result.failure(IllegalStateException("Root 权限不可用"))
+            PpsState.DISABLED -> Result.failure(IllegalStateException("模块已被管理器禁用"))
             else -> {
-                // 直接写 free 文件，避免依赖模块 action.sh 的换行/语法问题
-                val target = if (current == PpsState.LOCKED) "0" else "1"
-                RootUtils.runRootCommand(
-                    command = "printf '$target' > $FREE_FILE && cat $FREE_FILE",
-                    timeoutSeconds = 8,
-                ).mapCatching { output ->
-                    when (output.trim().firstOrNull()) {
-                        '1' -> PpsState.LOCKED
-                        '0' -> PpsState.PAUSED
-                        else -> throw IllegalStateException("写入 PPS 状态失败")
+                RootUtils.controlAction("TOGGLE").mapCatching { output ->
+                    when {
+                        output.startsWith("OK|TOGGLE|1|") -> PpsState.LOCKED
+                        output.startsWith("OK|TOGGLE|0|") -> PpsState.PAUSED
+                        output.startsWith("ERR|disabled") ->
+                            throw IllegalStateException("模块已被管理器禁用")
+                        else -> throw IllegalStateException(output.ifBlank { "写入 PPS 状态失败" })
                     }
                 }
             }
@@ -61,16 +60,16 @@ object PpsController {
 
     private fun readBlocking(): PpsState {
         val result = RootUtils.runRootCommand(
-            command = "if [ -f $FREE_FILE ]; then cat $FREE_FILE; else echo $MODULE_MISSING_MARK; fi",
+            command = "if [ -f $CONTROL ]; then sh $CONTROL state; else echo $MODULE_MISSING_MARK; fi",
             timeoutSeconds = 6,
         )
         return result.fold(
             onSuccess = { output ->
-                val value = output.trim()
                 when {
-                    value.contains(MODULE_MISSING_MARK) -> PpsState.MODULE_MISSING
-                    value.startsWith("1") -> PpsState.LOCKED
-                    value.startsWith("0") -> PpsState.PAUSED
+                    output.contains(MODULE_MISSING_MARK) -> PpsState.MODULE_MISSING
+                    output.contains("disabled=1") -> PpsState.DISABLED
+                    output.contains("free=1") -> PpsState.LOCKED
+                    output.contains("free=0") -> PpsState.PAUSED
                     else -> PpsState.UNKNOWN
                 }
             },

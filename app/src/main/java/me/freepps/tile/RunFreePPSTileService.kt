@@ -1,137 +1,197 @@
 package me.freepps.tile
 
-import android.app.Activity
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.SharedPreferences
-import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
-import android.view.View
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import me.freepps.tile.data.AppPreferences
 import me.freepps.tile.util.NotificationState
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import me.freepps.tile.util.RootUtils
 import java.text.SimpleDateFormat
 import java.util.*
+import java.util.concurrent.Executors
 
 class RunFreePPSTileService : TileService() {
+
+    private data class ModuleState(
+        val free: String,
+        val disabled: Boolean,
+        val missing: Boolean = false,
+        val readFailed: Boolean = false,
+    )
 
     private val prefsFileName = "tile_prefs"
     private val tileStateKey = "tile_state"
     private val tileTimeKey = "tile_time"
     private val channelId = "freepps_status_channel"
+    private val missingMark = "__FREEPPS_MODULE_MISSING__"
+
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var cachedState: Pair<Long, ModuleState>? = null
+
+    private val controlScript = "/data/adb/modules/FreePPS/control.sh"
 
     override fun onStartListening() {
         super.onStartListening()
-        try {
-            // 实时查询 FreePPS 状态
-            val statusMessage = updateTileStateFromFile()
-            broadcastFreeValueChanged(readFreeValue())
-            // 用户可在设置中关闭状态通知；磁贴本身始终可用
-            if (NotificationState.isEnabled(this)) {
-                updateNotification(statusMessage)
-            }
-        } catch (e: Exception) {
-            Log.e("onStartListening", "Failed to start listening and restore tile state", e)
-            handleError(e, "Failed to start listening and restore tile state")
-        }
+        // 面板打开只做一次后台读取，2 秒内重复打开直接复用缓存
+        refreshAsync(useCache = true)
     }
 
     override fun onClick() {
-        try {
-            toggleTileState()
-        } catch (e: Exception) {
-            Log.e("onClick", "Failed to toggle tile state", e)
-            handleError(e, "Failed to toggle tile state")
+        // 必须快速返回：读取/写入/回读都在后台线程完成
+        toggleAsync()
+    }
+
+    private fun refreshAsync(useCache: Boolean = false, stopId: Int = -1) {
+        ioExecutor.execute {
+            val state = if (useCache) readModuleStateCached() else readModuleState()
+            mainHandler.post {
+                applyState(state, showToast = false)
+                if (stopId >= 0) stopSelf(stopId)
+            }
         }
     }
 
-    private fun toggleTileState() {
+    private fun toggleAsync(stopId: Int = -1) {
+        ioExecutor.execute {
+            val result = runCatching {
+                // 读取、翻转、回读与手动保护时间由模块唯一入口完成
+                RootUtils.runRootCommand(
+                    "sh $controlScript action TOGGLE manual",
+                    timeoutSeconds = 10,
+                ).getOrThrow().trim()
+            }
+            mainHandler.post {
+                result.onSuccess { receipt ->
+                    val written = when {
+                        receipt.startsWith("OK|TOGGLE|1|") -> "1"
+                        receipt.startsWith("OK|TOGGLE|0|") -> "0"
+                        else -> ""
+                    }
+                    if (written.isNotEmpty()) {
+                        val state = ModuleState(written, disabled = false)
+                        cachedState = System.currentTimeMillis() to state
+                        applyState(state, showToast = true)
+                    } else if (receipt.startsWith("ERR|disabled")) {
+                        showToast(getString(R.string.pps_module_disabled))
+                    } else {
+                        showToast(getString(R.string.pps_toggle_failed))
+                    }
+                }.onFailure { e ->
+                    Log.e("toggle", "Failed to toggle FreePPS", e)
+                    showToast(getString(R.string.pps_toggle_failed))
+                }
+                if (stopId >= 0) stopSelf(stopId)
+            }
+        }
+    }
+
+    private fun applyState(state: ModuleState, showToast: Boolean) {
+        val locked = !state.missing && !state.disabled && !state.readFailed && state.free == "1"
+        val message = when {
+            state.missing -> getString(R.string.pps_module_missing)
+            state.disabled -> getString(R.string.pps_module_disabled)
+            state.readFailed -> getString(R.string.pps_state_unavailable)
+            locked -> getString(R.string.pps_locked)
+            else -> getString(R.string.pps_paused)
+        }
+        val tileState = if (locked) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+
+        // 持久化、广播与通知都不依赖 qsTile：冷启动（SystemUI 未绑定）时也必须生效
+        saveTileState(tileState, getCurrentTime())
+        saveStatusMessage(message)
+        broadcastStateChanged(state)
+        if (showToast) {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+        if (NotificationState.isEnabled(this)) {
+            updateNotification(message)
+        }
+
+        // 磁贴更新单独捕获异常；NPE 不得影响上面的通知/广播/持久化
         try {
-            // 直接写 free 文件，避免依赖模块 action.sh（如脚本换行/权限异常）
-            val current = readFreeValue()
-            val target = if (current == "1") "0" else "1"
-            executeScript("printf '$target' > /data/adb/modules/FreePPS/free")
-            broadcastFreeValueChanged(target)
-            checkAndUpdateFreePPSStatus()
+            qsTile?.let { tile ->
+                tile.state = tileState
+                tile.updateTile()
+            }
         } catch (e: Exception) {
-            Log.e("toggleTileState", "Error toggling tile state", e)
+            Log.e("applyFreeValue", "Failed to apply tile state", e)
         }
     }
-    
-    private fun executeScript(script: String) {
-        try {
-            // 先执行 su -c true 触发授权弹窗（兼容 Magisk/KernelSU/APatch）
-            val authProcess = Runtime.getRuntime().exec("su -c true")
-            authProcess.waitFor()
-            
-            // 然后执行实际命令
-            val process = ProcessBuilder("su", "-c", script).start()
-            process.waitFor()
-        } catch (e: Exception) {
-            Log.e("executeScript", "Error executing script", e)
+
+    private fun readModuleState(): ModuleState {
+        val result = RootUtils.runRootCommand(
+            "if [ -f $controlScript ]; then sh $controlScript state; else echo $missingMark; fi",
+            timeoutSeconds = 6,
+        )
+        if (result.isFailure) {
+            Log.e("readModuleState", "Failed to read module state", result.exceptionOrNull())
+            return ModuleState(free = "", disabled = false, readFailed = true)
         }
-    }
-    
-    /**
-     * 检查并请求 Root 授权
-     * 触发 Magisk/KernelSU/APatch 的授权弹窗
-     */
-    private fun requestRootPermission(): Boolean {
-        return try {
-            val process = Runtime.getRuntime().exec("su -c true")
-            val result = process.waitFor()
-            result == 0
-        } catch (e: Exception) {
-            Log.e("requestRootPermission", "Error requesting root permission", e)
-            false
+        val output = result.getOrDefault("").trim()
+        if (output.contains(missingMark)) {
+            return ModuleState(free = "", disabled = true, missing = true)
         }
+        val free = Regex("""(?m)^free=([01])""").find(output)?.groupValues?.get(1)
+        val disabled = Regex("""(?m)^disabled=1""").containsMatchIn(output)
+        if (free == null) {
+            // free=unknown / 输出不完整：视为读取失败，绝不能当成“已暂停”并广播 free=0
+            return ModuleState(free = "", disabled = disabled, readFailed = true)
+        }
+        return ModuleState(free = free, disabled = disabled)
     }
-    
+
+    private fun readModuleStateCached(): ModuleState {
+        val cached = cachedState
+        val now = System.currentTimeMillis()
+        if (cached != null && now - cached.first < 2000) {
+            return cached.second
+        }
+        val state = readModuleState()
+        cachedState = now to state
+        return state
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return try {
             intent?.let {
                 when (it.action) {
-                    "me.freepps.tile.FREEPPS_RUN_SCRIPT" -> {
-                        checkAndUpdateFreePPSStatus()
-                    }
-                    "me.freepps.tile.FREEPPS_UPDATE" -> {
-                        toggleTileState()
-                    }
-                    "me.freepps.tile.FREEPPS_ON" -> {
-                        onClick()
-                    }
-                    "me.freepps.tile.RESTORE_TILE_STATE" -> {
-                        restoreTileStateAndNotification()
-                    }
-                    NotificationState.ACTION_REFRESH -> {
-                        refreshTileAndNotification()
-                    }
-                    NotificationState.ACTION_ENABLE -> {
-                        enableNotification()
-                    }
+                    "me.freepps.tile.FREEPPS_RUN_SCRIPT" -> refreshAsync(stopId = startId)
+                    "me.freepps.tile.FREEPPS_UPDATE" -> toggleAsync(stopId = startId)
+                    "me.freepps.tile.FREEPPS_ON" -> toggleAsync(stopId = startId)
+                    NotificationState.ACTION_REFRESH -> refreshAsync(stopId = startId)
+                    NotificationState.ACTION_ENABLE -> refreshAsync(stopId = startId)
                     NotificationState.ACTION_DISABLE -> {
-                        disableNotification()
+                        disableNotificationFromAction()
+                        stopSelf(startId)
                     }
                     else -> {
                         Log.w("OnStartCommand", "Unknown action: ${it.action}")
+                        stopSelf(startId)
                     }
                 }
-            } ?: Log.w("OnStartCommand", "Intent was null")
+            } ?: run {
+                Log.w("OnStartCommand", "Intent was null")
+                stopSelf(startId)
+            }
 
             super.onStartCommand(intent, flags, startId)
         } catch (e: Exception) {
@@ -140,63 +200,6 @@ class RunFreePPSTileService : TileService() {
         }
     }
 
-    fun checkAndUpdateFreePPSStatus() {
-        try {
-            val freeValue = readFreeValue()
-            val newState = when (freeValue) {
-                "1" -> {
-                    showToast(getString(R.string.pps_locked))
-                    Tile.STATE_ACTIVE
-                }
-                else -> {
-                    showToast(getString(R.string.pps_paused))
-                    Tile.STATE_INACTIVE
-                }
-            }
-            
-            qsTile.state = newState
-            val currentTime = getCurrentTime()
-            saveTileState(newState, currentTime)
-            qsTile.updateTile()
-            broadcastFreeValueChanged(freeValue)
-            // 状态改变时按开关设置显示通知
-            if (NotificationState.isEnabled(this)) {
-                updateNotification(getLastToastMessage())
-            }
-        } catch (e: Exception) {
-            Log.e("checkAndUpdateFreePPSStatus", "Error checking freepps status", e)
-            handleError(e, "Error checking freepps status")
-        }
-    }
-
-    private fun updateTileStateFromFile(): String {
-        return try {
-            val freeValue = readFreeValue()
-            val (newState, statusMessage) = when (freeValue) {
-                "1" -> Pair(Tile.STATE_ACTIVE, getString(R.string.pps_locked))
-                else -> Pair(Tile.STATE_INACTIVE, getString(R.string.pps_paused))
-            }
-            
-            qsTile.state = newState
-            val currentTime = getCurrentTime()
-            saveTileState(newState, currentTime)
-            qsTile.updateTile()
-            
-            // 保存当前状态消息供通知使用
-            saveStatusMessage(statusMessage)
-            
-            Log.d("updateTileStateFromFile", "Tile state updated: $newState (free=$freeValue)")
-            statusMessage
-        } catch (e: Exception) {
-            Log.e("updateTileStateFromFile", "Error updating tile state from file", e)
-            // 如果读取失败，加载上次保存的状态作为后备
-            val (savedState) = loadTileState()
-            qsTile.state = savedState
-            qsTile.updateTile()
-            getLastToastMessage()
-        }
-    }
-    
     private fun saveStatusMessage(message: String) {
         try {
             val sharedPreferences = getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
@@ -204,31 +207,6 @@ class RunFreePPSTileService : TileService() {
         } catch (e: Exception) {
             Log.e("saveStatusMessage", "Error saving status message", e)
         }
-    }
-
-    private fun readFreeValue(): String {
-        return try {
-            // 先触发授权弹窗（兼容 Magisk/KernelSU/APatch）
-            val authProcess = Runtime.getRuntime().exec("su -c true")
-            authProcess.waitFor()
-            
-            // 然后读取文件
-            val process = ProcessBuilder("su", "-c", "cat /data/adb/modules/FreePPS/free").start()
-            val reader = process.inputStream.bufferedReader()
-            val line = reader.readLine() ?: "0"
-            process.waitFor()
-            line.trim()
-        } catch (e: Exception) {
-            Log.e("readFreeValue", "Error reading free value", e)
-            "0"
-        }
-    }
-
-    private fun handleError(e: Exception, message: String) {
-        Log.e("FreePPS", message, e)
-        qsTile.state = Tile.STATE_INACTIVE
-        qsTile.updateTile()
-        saveTileState(qsTile.state, getCurrentTime())
     }
 
     private fun showToast(message: String) {
@@ -241,34 +219,12 @@ class RunFreePPSTileService : TileService() {
         }
     }
 
-    private fun getLastToastMessage(): String {
-        return try {
-            getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
-                .getString("last_toast_message", "") ?: ""
-        } catch (e: Exception) {
-            Log.e("getLastToastMessage", "Error fetching last toast message", e)
-            ""
-        }
-    }
-
     private fun saveTileState(state: Int, time: String) {
         try {
             val sharedPreferences = getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
             sharedPreferences.edit().putInt(tileStateKey, state).putString(tileTimeKey, time).apply()
         } catch (e: Exception) {
             Log.e("SaveTileStateError", "Failed to save tile state", e)
-        }
-    }
-
-    private fun loadTileState(): Pair<Int, String> {
-        return try {
-            val sharedPreferences = getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
-            val state = sharedPreferences.getInt(tileStateKey, Tile.STATE_INACTIVE)
-            val time = sharedPreferences.getString(tileTimeKey, "") ?: ""
-            Pair(state, time)
-        } catch (e: Exception) {
-            Log.e("LoadTileStateError", "Failed to load tile state", e)
-            Pair(Tile.STATE_INACTIVE, "")
         }
     }
 
@@ -281,48 +237,36 @@ class RunFreePPSTileService : TileService() {
             "N/A"
         }
     }
-    
-    private fun restoreTileStateAndNotification() {
-        try {
-            val (savedState) = loadTileState()
-            qsTile.state = savedState
-            qsTile.updateTile()
-            if (NotificationState.isEnabled(this)) {
-                updateNotification(getLastToastMessage())
-            }
-        } catch (e: Exception) {
-            Log.e("RestoreTileStateError", "Failed to restore tile state", e)
-        }
-    }
-    
-    private fun refreshTileAndNotification() {
-        try {
-            Log.d("refreshTileAndNotification", "Manual refresh triggered")
-            val statusMessage = updateTileStateFromFile()
-            broadcastFreeValueChanged(readFreeValue())
-            if (NotificationState.isEnabled(this)) {
-                updateNotification(statusMessage)
-            }
-        } catch (e: Exception) {
-            Log.e("refreshTileAndNotification", "Error refreshing tile and notification", e)
-        }
-    }
 
-    private fun broadcastFreeValueChanged(value: String) {
+    private fun broadcastStateChanged(state: ModuleState) {
+        val stateName = when {
+            state.missing -> NotificationState.STATE_MODULE_MISSING
+            state.disabled -> NotificationState.STATE_DISABLED
+            state.readFailed -> NotificationState.STATE_READ_FAILED
+            state.free == "1" -> NotificationState.STATE_LOCKED
+            state.free == "0" -> NotificationState.STATE_PAUSED
+            else -> NotificationState.STATE_UNKNOWN
+        }
         val intent = Intent(NotificationState.ACTION_STATE_CHANGED)
             .setPackage(packageName)
-            .putExtra(NotificationState.EXTRA_FREE_VALUE, value)
+            .putExtra(NotificationState.EXTRA_FREE_VALUE, state.free)
+            .putExtra(NotificationState.EXTRA_DISABLED, state.disabled)
+            .putExtra(NotificationState.EXTRA_MISSING, state.missing)
+            .putExtra(NotificationState.EXTRA_READ_FAILED, state.readFailed)
+            .putExtra(NotificationState.EXTRA_STATE, stateName)
         sendBroadcast(intent)
-    }
-
-    private fun enableNotification() {
-        updateNotification(getLastToastMessage())
     }
 
     private fun disableNotification() {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.cancel(NotificationState.NOTIFICATION_ID)
-        stopForeground(true)
+    }
+
+    /** 通知“关闭”操作：直接落偏好并取消通知，不依赖后台 startService。 */
+    private fun disableNotificationFromAction() {
+        AppPreferences.saveNotificationEnabled(this, false)
+        NotificationState.broadcastPreferencesChanged(this)
+        disableNotification()
     }
 
     private fun createNotificationChannel() {
@@ -332,10 +276,10 @@ class RunFreePPSTileService : TileService() {
                 if (notificationManager.getNotificationChannel(channelId) == null) {
                     val channel = NotificationChannel(
                         channelId,
-                        "FreePPS Status",
+                        getString(R.string.freepps_status),
                         NotificationManager.IMPORTANCE_LOW
                     ).apply {
-                        description = "Shows the current FreePPS status"
+                        description = getString(R.string.notification_channel_description)
                     }
                     notificationManager.createNotificationChannel(channel)
                 }
@@ -349,38 +293,39 @@ class RunFreePPSTileService : TileService() {
         try {
             createNotificationChannel()
 
-            val notificationIntent = Intent(this, NotificationClickReceiver::class.java).apply {
-                action = "me.freepps.tile.FREEPPS_NOTIFICATION_CLICKED"
-            }
-
-            val pendingIntent = PendingIntent.getBroadcast(this, 0, notificationIntent, 
+            val notificationIntent = Intent(this, MainActivity::class.java)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            val pendingIntent = PendingIntent.getActivity(this, 0, notificationIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            
+
             val onIntent = Intent(this, RunFreePPSTileService::class.java).apply {
                 action = "me.freepps.tile.FREEPPS_ON"
             }
-            val onPendingIntent = PendingIntent.getService(this, 2, onIntent, 
+            val onPendingIntent = PendingIntent.getService(this, 2, onIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            
-            val refreshIntent = Intent(this, NotificationClickReceiver::class.java).apply {
-                action = "me.freepps.tile.FREEPPS_REFRESH"
+
+            // 刷新/关闭直接走 getService，避免从广播接收器后台 startService 被系统拒绝
+            val refreshIntent = Intent(this, RunFreePPSTileService::class.java).apply {
+                action = NotificationState.ACTION_REFRESH
             }
-            val refreshPendingIntent = PendingIntent.getBroadcast(this, 4, refreshIntent, 
+            val refreshPendingIntent = PendingIntent.getService(this, 4, refreshIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            
-            val closeIntent = Intent(this, NotificationClickReceiver::class.java).apply {
-                action = "me.freepps.tile.FREEPPS_CLOSE_NOTIFICATION"
+
+            val closeIntent = Intent(this, RunFreePPSTileService::class.java).apply {
+                action = NotificationState.ACTION_DISABLE
             }
-            val closePendingIntent = PendingIntent.getBroadcast(this, 3, closeIntent, 
+            val closePendingIntent = PendingIntent.getService(this, 3, closeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            
-            val isLightStatusBar = isLightStatusBar(this)
-            val notificationIcon = if (isLightStatusBar) R.drawable.ic_launcher_dark else R.drawable.ic_launcher_light
 
             val notification = NotificationCompat.Builder(this, channelId)
                 .setContentTitle(getString(R.string.freepps_status))
                 .setContentText(lastToastMessage)
-                .setSmallIcon(notificationIcon)
+                // 单色图标由系统着色，避免 Service 无法判断状态栏明暗时选错图标
+                .setSmallIcon(R.drawable.ic_tile_icon)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(pendingIntent)
                 .addAction(R.drawable.ic_on, getString(R.string.toggle), onPendingIntent)
@@ -391,41 +336,11 @@ class RunFreePPSTileService : TileService() {
 
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(NotificationState.NOTIFICATION_ID, notification)
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForeground(NotificationState.NOTIFICATION_ID, notification)
-            }
         } catch (e: Exception) {
             Log.e("updateNotification", "Error updating notification", e)
         }
     }
-    
-    private fun createActionPendingIntent(action: String, requestCode: Int): PendingIntent {
-        val intent = Intent(this, RunFreePPSTileService::class.java).apply { this.action = action }
-        return PendingIntent.getService(this, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    }
 
-    @Suppress("DEPRECATION")
-    private fun isLightStatusBar(context: Context): Boolean {
-        return try {
-            val activity = context as? Activity ?: return false
-            when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                    val window = activity.window
-                    val windowInsetsController = WindowCompat.getInsetsController(window, window.decorView)
-                    windowInsetsController.isAppearanceLightStatusBars == true
-                }
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
-                    val decorView = activity.window.decorView
-                    decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0
-                }
-                else -> false
-            }
-        } catch (e: Exception) {
-            Log.e("isLightStatusBar", "Error checking light status bar", e)
-            false
-        }
-    }
 }
 
 class NotificationClickReceiver : BroadcastReceiver() {
@@ -444,25 +359,13 @@ class NotificationClickReceiver : BroadcastReceiver() {
                     Log.d("NotificationClickReceiver", "Close notification clicked")
                     AppPreferences.saveNotificationEnabled(context, false)
                     NotificationState.broadcastPreferencesChanged(context)
-                    val disableIntent = NotificationState.disabledIntent(context)
-                    context.startService(disableIntent)
+                    val notificationManager =
+                        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    notificationManager.cancel(NotificationState.NOTIFICATION_ID)
                 }
             }
         } catch (e: Exception) {
             Log.e("NotificationClickReceiver", "Error handling notification click", e)
-        }
-    }
-}
-
-class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        try {
-            if (intent.action == android.content.Intent.ACTION_BOOT_COMPLETED ||
-                intent.action == "android.intent.action.QUICKBOOT_POWERON") {
-                Log.d("BootReceiver", "Boot completed, FreePPS tile service ready")
-            }
-        } catch (e: Exception) {
-            Log.e("BootReceiver", "Error handling boot broadcast", e)
         }
     }
 }
