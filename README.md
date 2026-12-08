@@ -69,7 +69,8 @@ Debug 包可与正式版同时安装，便于在真机上对比测试。
 
 - **原 App 项目**：[Seyud/FreePPS_app](https://github.com/Seyud/FreePPS_app)（Apache-2.0）
 - **原模块项目**：[Seyud/FreePPS](https://github.com/Seyud/FreePPS)（GPL-3.0）
-- **本仓库 fork**：[callmenz/FreePPS_app](https://github.com/callmenz/FreePPS_app)
+- **本仓库**：[callmenz/FreePPS-Automation-App](https://github.com/callmenz/FreePPS-Automation-App)
+- **配套模块仓库**：[callmenz/FreePPS-Automation](https://github.com/callmenz/FreePPS-Automation)
 
 原项目作者：Seyud（酷安 @瓦力喀）。模块致谢：酷安 @低线阻狂魔、酷安 @花橋桥 提供节点。
 
