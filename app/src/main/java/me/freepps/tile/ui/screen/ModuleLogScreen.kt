@@ -2,6 +2,7 @@ package me.freepps.tile.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -207,13 +209,18 @@ private fun LogTabSelector(tab: LogTab, onSelect: (LogTab) -> Unit) {
     ) {
         listOf(LogTab.TASKS to "执行历史", LogTab.EVENTS to "WiFi 事件").forEach { (item, label) ->
             val selected = tab == item
+            // 去掉 MIUI 主题下 clickable 默认 ripple：点击不再出现扩散阴影块
+            val interactionSource = remember(item) { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (selected) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface)
                     .padding(vertical = 8.dp)
-                    .clickable { onSelect(item) },
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                    ) { onSelect(item) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -231,13 +238,19 @@ private fun LogTabSelector(tab: LogTab, onSelect: (LogTab) -> Unit) {
 private fun HistoryLine(line: String, isTask: Boolean) {
     val fields = line.split("|")
     val isError = isTask && fields.getOrNull(3) == "SKIPPED"
-    Column {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(
             text = line,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
+            fontSize = 11.5.sp,
+            lineHeight = 17.sp,
             color = if (isError) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(Color(0x1A000000)),
         )
     }
 }
