@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import me.freepps.tile.data.AppPreferences
@@ -19,6 +20,7 @@ import me.freepps.tile.util.ModuleConfigExporter
 import me.freepps.tile.util.NotificationState
 import me.freepps.tile.util.PpsController
 import me.freepps.tile.util.RootUtils
+import me.freepps.tile.util.TaskTestSupport
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -105,6 +107,9 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "set-state" -> commandSetState(context, args, args2)
             "sync-config" -> commandSyncConfig(context)
             "set-notification" -> commandSetNotification(context, args)
+            "task-list" -> commandTaskList(context, args)
+            "task-recheck" -> commandTaskRecheck(context)
+            "task-run" -> commandTaskRun(context, args)
             else -> DebugCommandStore.writeError(context, command, "UNKNOWN_COMMAND", "未知命令: $command")
         }
     }
@@ -299,6 +304,131 @@ class DebugCommandReceiver : BroadcastReceiver() {
         writeOk(context, "set-notification", listOf("enabled=$enabled"))
     }
 
+    private suspend fun commandTaskList(context: Context, arg: String) {
+        val config = TaskTestSupport.readModuleConfig().getOrElse {
+            DebugCommandStore.writeError(context, "task-list", "ROOT_READ_FAILED", it.message ?: "读取模块配置失败")
+            return
+        }
+        val tasks = TaskTestSupport.parseTasks(config.tasks)
+        val filtered = if (arg.isBlank()) tasks else tasks.filter { it.id == arg }
+        if (arg.isNotBlank() && filtered.isEmpty()) {
+            DebugCommandStore.writeError(context, "task-list", "TASK_NOT_FOUND", "任务不存在: $arg")
+            return
+        }
+        val placeNames = TaskTestSupport.placeNames(config.places)
+        val runtime = TaskTestSupport.readRaw("/data/adb/freepps/runtime_state").getOrDefault("")
+        val currentPlace = runtime.lineSequence().firstOrNull { it.startsWith("current_place=") }.orEmpty()
+        val currentSsid = runtime.lineSequence().firstOrNull { it.startsWith("current_ssid=") }.orEmpty()
+        val settings = config.settings.lineSequence().associate { line ->
+            val sep = line.indexOf('=')
+            if (sep > 0) line.substring(0, sep).trim() to line.substring(sep + 1).trim() else "" to ""
+        }
+        val lines = mutableListOf<String>()
+        lines += "count=${filtered.size}"
+        lines += currentPlace
+        lines += currentSsid
+        lines += "travel_mode=${settings["travel_mode"].orEmpty()}"
+        lines += "manual_protect=${settings["manual_protect"].orEmpty()}"
+        filtered.forEachIndexed { index, task ->
+            lines += "task[$index].id=${task.id}"
+            lines += "task[$index].raw=${task.raw}"
+            lines += "task[$index].enabled=${task.enabled}"
+            lines += "task[$index].trigger=${task.trigger}"
+            lines += "task[$index].days=${task.days}"
+            lines += "task[$index].time=${task.time}"
+            lines += "task[$index].placeId=${task.placeId}"
+            lines += "task[$index].placeName=${placeNames[task.placeId].orEmpty()}"
+            lines += "task[$index].action=${task.action}"
+            lines += "task[$index].name=${task.name}"
+        }
+        writeOk(context, "task-list", lines)
+    }
+
+    private suspend fun commandTaskRecheck(context: Context) {
+        val config = TaskTestSupport.readModuleConfig().getOrElse {
+            DebugCommandStore.writeError(context, "task-recheck", "ROOT_READ_FAILED", it.message ?: "读取模块配置失败")
+            return
+        }
+        val historyBefore = TaskTestSupport.historyTail(5000).getOrDefault("").lineSequence().count()
+        val receipt = TaskTestSupport.applyRawBundle(config).getOrElse {
+            DebugCommandStore.writeError(context, "task-recheck", "APPLY_FAILED", it.message ?: "回写配置失败")
+            return
+        }
+        delay(1500)
+        val historyAfter = TaskTestSupport.historyTail(5000).getOrDefault("")
+        val allLines = historyAfter.lineSequence().toList()
+        val newLines = allLines.drop(historyBefore.coerceAtMost(allLines.size))
+        writeOk(
+            context,
+            "task-recheck",
+            buildList {
+                add("receipt=$receipt")
+                add("historyBefore=$historyBefore")
+                add("historyAfter=${allLines.size}")
+                add("newLines=${newLines.size}")
+                add("--- new task_history lines ---")
+                addAll(newLines)
+            },
+        )
+    }
+
+    private suspend fun commandTaskRun(context: Context, arg: String) {
+        if (arg.isBlank()) {
+            DebugCommandStore.writeError(context, "task-run", "INVALID_ARG", "缺少任务 id")
+            return
+        }
+        val config = TaskTestSupport.readModuleConfig().getOrElse {
+            DebugCommandStore.writeError(context, "task-run", "ROOT_READ_FAILED", it.message ?: "读取模块配置失败")
+            return
+        }
+        val task = TaskTestSupport.findTask(config.tasks, arg)
+        if (task == null) {
+            DebugCommandStore.writeError(context, "task-run", "TASK_NOT_FOUND", "任务不存在: $arg")
+            return
+        }
+        val beforeFree = RootUtils.runRootCommand("cat /data/adb/freepps/free 2>/dev/null || true", 6)
+            .getOrDefault("").trim()
+        val (dow, hhMm) = TaskTestSupport.todayDowAndHhMm()
+        val tempId = "__cli_test_${System.currentTimeMillis()}__"
+        val tempName = "CLI测试-${task.name.ifBlank { arg }}"
+        val tempTask = "$tempId|1|TIME|$dow|$hhMm||${task.action}|$tempName\n"
+        val historyBefore = TaskTestSupport.historyTail(5000).getOrDefault("").lineSequence().count()
+
+        val applyResult = TaskTestSupport.applyRawBundle(tempTask, config.places, config.settings)
+        if (applyResult.isFailure) {
+            DebugCommandStore.writeError(
+                context,
+                "task-run",
+                "APPLY_FAILED",
+                applyResult.exceptionOrNull()?.message ?: "临时配置写入失败",
+            )
+            return
+        }
+        delay(2000)
+        val afterFree = RootUtils.runRootCommand("cat /data/adb/freepps/free 2>/dev/null || true", 6)
+            .getOrDefault("").trim()
+        val historyAfter = TaskTestSupport.historyTail(5000).getOrDefault("")
+        val allLines = historyAfter.lineSequence().toList()
+        val newLines = allLines.drop(historyBefore.coerceAtMost(allLines.size)).filter { it.contains(tempName) }
+
+        val restoreResult = TaskTestSupport.applyRawBundle(config)
+        val restored = restoreResult.isSuccess
+
+        val lines = mutableListOf<String>()
+        lines += "originalTask=${task.raw}"
+        lines += "tempTask=${tempTask.trim()}"
+        lines += "beforeFree=$beforeFree"
+        lines += "afterFree=$afterFree"
+        lines += "restored=$restored"
+        lines += "newLines=${newLines.size}"
+        lines += "--- new task_history lines ---"
+        lines += newLines
+        if (!restored) {
+            lines += "restoreError=${restoreResult.exceptionOrNull()?.message ?: "未知错误"}"
+        }
+        writeOk(context, "task-run", lines)
+    }
+
     private fun writeOk(context: Context, command: String, lines: List<String>) {
         DebugCommandStore.writeResult(
             context = context,
@@ -348,6 +478,9 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "set-state <LOCK|PAUSE|TOGGLE> [manual|auto] | 明确写入状态",
             "sync-config | 将 App 配置同步到模块",
             "set-notification <on|off> | 开关通知",
+            "task-list [id] | 查看模块完整任务配置",
+            "task-recheck | 原样回写配置触发时间任务重算",
+            "task-run <id> | 用临时任务测试指定任务的执行（会真实改变 PPS 状态）",
             "调用方式: am broadcast -n <pkg>/.DebugCommandReceiver -a $ACTION --es cmd <command> [--es token <token>]",
         )
     }
