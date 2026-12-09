@@ -41,6 +41,11 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name=".DebugCommandReceiver"
+            android:enabled="@bool/debug_cli_enabled"
+            android:exported="true" />
+
         <!-- 仅接收本 App 显式 PendingIntent 的通知操作 -->
         <receiver android:name=".NotificationClickReceiver"
                   android:enabled="true"

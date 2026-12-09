@@ -71,8 +71,17 @@ object RootUtils {
     /**
      * 通过模块唯一入口切换 PPS（读取、写入、回读与保护时间由 control.sh 完成）。
      */
-    fun controlAction(action: String): Result<String> =
-        runRootCommand("sh $CONTROL action $action manual", timeoutSeconds = 10)
+    fun controlAction(action: String): Result<String> = controlAction(action, "manual")
+
+    /**
+     * 指定来源的 PPS 写入。auto 动作会由 control.sh 在锁内复查手动保护。
+     */
+    fun controlAction(action: String, mode: String): Result<String> {
+        if (action !in setOf("LOCK", "PAUSE", "TOGGLE") || mode !in setOf("manual", "auto")) {
+            return Result.failure(IllegalArgumentException("无效的 PPS 动作或来源"))
+        }
+        return runRootCommand("sh $CONTROL action $action $mode", timeoutSeconds = 10)
+    }
 
     /**
      * 一次 su 提交完整配置快照（tasks/places/settings）。
