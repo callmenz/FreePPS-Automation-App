@@ -6,11 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -27,6 +23,7 @@ import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskAction
 import me.freepps.tile.model.TaskTrigger
 import me.freepps.tile.model.TaskUiModel
+import me.freepps.tile.ui.component.MiuixTimePickerDialog
 import me.freepps.tile.ui.component.PageTopBar
 import me.freepps.tile.ui.component.SectionTitle
 import me.freepps.tile.ui.component.WeekdayChips
@@ -42,14 +39,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val triggerTabs = listOf("定时", "连接 WiFi", "断开 WiFi")
 private val actionTabs = listOf("锁定 PPS", "暂停 PPS")
-
-private fun timeSlots(): List<String> = buildList(24 * 60) {
-    for (hour in 0..23) {
-        for (minute in 0..59) {
-            add("%02d:%02d".format(hour, minute))
-        }
-    }
-}
 
 @Composable
 fun TaskEditorScreen(
@@ -69,11 +58,6 @@ fun TaskEditorScreen(
 
     var showTimeDialog by remember { mutableStateOf(false) }
     var showPlaceDialog by remember { mutableStateOf(false) }
-    val timeSlotsList = remember { timeSlots() }
-    val timeListState = rememberLazyListState(
-        initialFirstVisibleItemIndex = timeSlotsList.indexOf(time).coerceAtLeast(0),
-    )
-
     val selectedPlace = places.firstOrNull { it.id == placeId }
     val canSave = name.isNotBlank() && (
         trigger == TaskTrigger.TIME ||
@@ -195,25 +179,19 @@ fun TaskEditorScreen(
         }
     }
 
-    AppDialog(
-        show = showTimeDialog,
-        title = "选择时间",
-        onDismiss = { showTimeDialog = false },
-    ) {
-        LazyColumn(
-            modifier = Modifier.height(300.dp),
-            state = timeListState,
-        ) {
-            items(timeSlotsList) { slot ->
-                BasicComponent(
-                    title = slot,
-                    onClick = {
-                        time = slot
-                        showTimeDialog = false
-                    },
-                )
-            }
-        }
+    if (showTimeDialog) {
+        val parts = time.split(":")
+        val initialHour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 22
+        val initialMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 30
+        MiuixTimePickerDialog(
+            initialHour = initialHour,
+            initialMinute = initialMinute,
+            onDismiss = { showTimeDialog = false },
+            onConfirm = { hour, minute ->
+                time = "%02d:%02d".format(hour, minute)
+                showTimeDialog = false
+            },
+        )
     }
 
     AppDialog(
