@@ -43,9 +43,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val triggerTabs = listOf("定时", "连接 WiFi", "断开 WiFi")
 private val actionTabs = listOf("锁定 PPS", "暂停 PPS")
 
-private fun timeSlots(): List<String> = buildList {
+private fun timeSlots(): List<String> = buildList(24 * 60) {
     for (hour in 0..23) {
-        for (minute in listOf(0, 30)) {
+        for (minute in 0..59) {
             add("%02d:%02d".format(hour, minute))
         }
     }
