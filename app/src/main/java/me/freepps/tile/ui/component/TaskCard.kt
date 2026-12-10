@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskUiModel
 import me.freepps.tile.model.ruleSummary
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -27,9 +26,9 @@ fun TaskCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        onClick = { onClick?.invoke() },
+    PlainCard(
+        modifier = modifier,
+        onClick = onClick,
     ) {
         Row(
             modifier = Modifier

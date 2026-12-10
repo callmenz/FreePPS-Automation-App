@@ -54,6 +54,8 @@ fun TasksScreen(
     onAdd: () -> Unit,
 ) {
     val enabledCount = tasks.count { it.enabled }
+    // 地点表转 map，避免每条任务在组合期做 O(n) 线性查找
+    val placeById = remember(places) { places.associateBy { it.id } }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -76,7 +78,7 @@ fun TasksScreen(
         }
 
         itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
-            val place = places.firstOrNull { it.id == task.placeId }
+            val place = placeById[task.placeId]
             SwipeTaskRow(
                 task = task,
                 place = place,

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -37,9 +38,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -143,8 +148,21 @@ fun FreePPSApp(
         var editingTask by remember { mutableStateOf<TaskUiModel?>(null) }
         var deletedTask by remember { mutableStateOf<DeletedTask?>(null) }
 
-        val defaultPlaces = FakeFreePpsData.places()
-        val defaultTasks = FakeFreePpsData.tasks()
+        // tab 常驻：访问过的页保持组合，切换只切显隐，消除整屏重算的换页卡顿。
+        // 启动后错峰补齐其余 tab，避免首帧一次性组合四页。
+        var visitedTabs by remember { mutableStateOf(setOf(0)) }
+        LaunchedEffect(selectedTab) { visitedTabs = visitedTabs + selectedTab }
+        LaunchedEffect(Unit) {
+            delay(500)
+            visitedTabs = visitedTabs + 1
+            delay(250)
+            visitedTabs = visitedTabs + 2
+            delay(250)
+            visitedTabs = visitedTabs + 3
+        }
+
+        val defaultPlaces = remember { FakeFreePpsData.places() }
+        val defaultTasks = remember { FakeFreePpsData.tasks() }
         val placesLoad = remember { AppPreferences.loadPlaces(context, defaultPlaces) }
         val tasksLoad = remember { AppPreferences.loadTasks(context, defaultTasks) }
         val hadLocalConfig = remember { AppPreferences.hasLocalConfig(context) }
@@ -180,8 +198,9 @@ fun FreePPSApp(
         val latestExportKeyRef = remember { AtomicReference<String?>(null) }
         val exportGeneration = remember { AtomicInteger(0) }
 
-        val placesKey = placesSignature(places)
-        val tasksKey = tasksSignature(tasks)
+        // 签名只在列表内容真变化时重算，避免无关重组反复拼字符串
+        val placesKey by remember { derivedStateOf { placesSignature(places) } }
+        val tasksKey by remember { derivedStateOf { tasksSignature(tasks) } }
         val exportKey = lengthPrefixed(listOf(placesKey, tasksKey, travelMode.toString()))
         // 某类本地数据损坏且尚未被用户重写时暂停导出，避免把空/残缺数据写回模块
         val exportReady = configReady &&
@@ -578,6 +597,110 @@ fun FreePPSApp(
             }
         }
 
+        // 回调 remember 稳定化：tab 切换引起宿主重组时，常驻页参数全稳定可跳过重组，
+        // 换页只切 alpha（否则四个常驻页会跟着空重组，实测 15~25ms/次）。
+        val homeTogglePps = remember { { togglePps() } }
+        val homeRefresh = remember { { permissionCheckKey += 1 } }
+        val taskToggle = remember {
+            { task: TaskUiModel, enabled: Boolean ->
+                val needsPlace = task.trigger != TaskTrigger.TIME &&
+                    (task.placeId.isNullOrBlank() ||
+                        places.none { it.id == task.placeId })
+                if (enabled && needsPlace) {
+                    Toast.makeText(
+                        context,
+                        "该任务需要先选择有效地点",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    markConfigTouched()
+                    tasksPersistenceEnabled = true
+                    val index = tasks.indexOfFirst { it.id == task.id }
+                    if (index >= 0) {
+                        tasks[index] = tasks[index].copy(enabled = enabled)
+                    }
+                }
+            }
+        }
+        val taskDelete = remember {
+            { task: TaskUiModel, _: Int ->
+                markConfigTouched()
+                tasksPersistenceEnabled = true
+                val realIndex = tasks.indexOfFirst { it.id == task.id }
+                if (realIndex >= 0) {
+                    tasks.removeAt(realIndex)
+                    deletedTask = DeletedTask(task, realIndex)
+                }
+            }
+        }
+        val taskEdit = remember {
+            { task: TaskUiModel ->
+                editingTask = task
+                editorVisible = true
+            }
+        }
+        val taskAdd = remember {
+            {
+                editingTask = null
+                editorVisible = true
+            }
+        }
+        val placeRefreshWifi = remember { { refreshWifiInfo() } }
+        val placeAdd = remember {
+            { place: PlaceUiModel ->
+                markConfigTouched()
+                placesPersistenceEnabled = true
+                places.add(place)
+                Unit
+            }
+        }
+        val placeUpdate = remember {
+            { updated: PlaceUiModel ->
+                markConfigTouched()
+                placesPersistenceEnabled = true
+                val index = places.indexOfFirst { it.id == updated.id }
+                if (index >= 0) places[index] = updated
+            }
+        }
+        val placeDelete = remember {
+            { place: PlaceUiModel ->
+                markConfigTouched()
+                placesPersistenceEnabled = true
+                tasksPersistenceEnabled = true
+                places.removeAll { it.id == place.id }
+                tasks.replaceAll {
+                    if (it.placeId == place.id) {
+                        it.copy(placeId = null, enabled = false)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+        val settingThemeChange = remember {
+            { mode: ThemeMode ->
+                themeMode = mode
+                AppPreferences.saveThemeMode(context, mode)
+            }
+        }
+        val settingTravelChange = remember {
+            { enabled: Boolean ->
+                markConfigTouched()
+                travelModeTouched = true
+                travelMode = enabled
+                AppPreferences.saveTravelMode(context, enabled)
+            }
+        }
+        val settingNotificationChange = remember { { enabled: Boolean -> toggleNotification(enabled) } }
+        val settingModuleLog = remember { { showModuleLog = true } }
+        val settingAbout = remember { { showAbout = true } }
+        val topBarAddTask = remember {
+            {
+                editingTask = null
+                editorVisible = true
+            }
+        }
+
         BackHandler(enabled = editorVisible || showAbout || showModuleLog || selectedTab != 0) {
             when {
                 editorVisible -> editorVisible = false
@@ -592,10 +715,7 @@ fun FreePPSApp(
                 topBar = {
                     AppTopBar(
                         tab = selectedTab,
-                        onAddTask = {
-                            editingTask = null
-                            editorVisible = true
-                        },
+                        onAddTask = topBarAddTask,
                     )
                 },
                 bottomBar = {
@@ -632,109 +752,54 @@ fun FreePPSApp(
                         .fillMaxSize()
                         .padding(padding),
                 ) {
-                    when (selectedTab) {
-                        0 -> HomeScreen(
+                    TabPane(selected = selectedTab == 0, composed = 0 in visitedTabs) {
+                        HomeScreen(
                             ppsState = ppsState,
                             ppsBusy = ppsBusy,
                             ppsError = ppsError,
                             rootAvailable = rootAvailable,
                             notificationGranted = notificationGranted,
-                            onTogglePps = { togglePps() },
-                            onRefresh = { permissionCheckKey++ },
+                            onTogglePps = homeTogglePps,
+                            onRefresh = homeRefresh,
                         )
+                    }
 
-                        1 -> TasksScreen(
+                    TabPane(selected = selectedTab == 1, composed = 1 in visitedTabs) {
+                        TasksScreen(
                             tasks = tasks,
                             places = places,
-                            onToggle = { task, enabled ->
-                                val needsPlace = task.trigger != TaskTrigger.TIME &&
-                                    (task.placeId.isNullOrBlank() ||
-                                        places.none { it.id == task.placeId })
-                                if (enabled && needsPlace) {
-                                    Toast.makeText(
-                                        context,
-                                        "该任务需要先选择有效地点",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                } else {
-                                    markConfigTouched()
-                                    tasksPersistenceEnabled = true
-                                    val index = tasks.indexOfFirst { it.id == task.id }
-                                    if (index >= 0) {
-                                        tasks[index] = tasks[index].copy(enabled = enabled)
-                                    }
-                                }
-                            },
-                            onDelete = { task, index ->
-                                markConfigTouched()
-                                tasksPersistenceEnabled = true
-                                val realIndex = tasks.indexOfFirst { it.id == task.id }
-                                if (realIndex >= 0) {
-                                    tasks.removeAt(realIndex)
-                                    deletedTask = DeletedTask(task, realIndex)
-                                }
-                            },
-                            onEdit = { task ->
-                                editingTask = task
-                                editorVisible = true
-                            },
-                            onAdd = {
-                                editingTask = null
-                                editorVisible = true
-                            },
+                            onToggle = taskToggle,
+                            onDelete = taskDelete,
+                            onEdit = taskEdit,
+                            onAdd = taskAdd,
                         )
+                    }
 
-                        2 -> PlacesScreen(
+                    TabPane(selected = selectedTab == 2, composed = 2 in visitedTabs) {
+                        PlacesScreen(
                             places = places,
                             currentWifi = currentWifi,
                             wifiLoading = wifiLoading,
                             wifiError = wifiError,
-                            onRefreshWifi = { refreshWifiInfo() },
-                            onAdd = {
-                                markConfigTouched()
-                                placesPersistenceEnabled = true
-                                places.add(it)
-                            },
-                            onUpdate = { updated ->
-                                markConfigTouched()
-                                placesPersistenceEnabled = true
-                                val index = places.indexOfFirst { it.id == updated.id }
-                                if (index >= 0) places[index] = updated
-                            },
-                            onDelete = { place ->
-                                markConfigTouched()
-                                placesPersistenceEnabled = true
-                                tasksPersistenceEnabled = true
-                                places.removeAll { it.id == place.id }
-                                tasks.replaceAll {
-                                    if (it.placeId == place.id) {
-                                        it.copy(placeId = null, enabled = false)
-                                    } else {
-                                        it
-                                    }
-                                }
-                            },
+                            onRefreshWifi = placeRefreshWifi,
+                            onAdd = placeAdd,
+                            onUpdate = placeUpdate,
+                            onDelete = placeDelete,
                         )
+                    }
 
-                        3 -> SettingsScreen(
+                    TabPane(selected = selectedTab == 3, composed = 3 in visitedTabs) {
+                        SettingsScreen(
                             themeMode = themeMode,
-                            onThemeModeChange = {
-                                themeMode = it
-                                AppPreferences.saveThemeMode(context, it)
-                            },
+                            onThemeModeChange = settingThemeChange,
                             travelMode = travelMode,
-                            onTravelModeChange = {
-                                markConfigTouched()
-                                travelModeTouched = true
-                                travelMode = it
-                                AppPreferences.saveTravelMode(context, it)
-                            },
+                            onTravelModeChange = settingTravelChange,
                             notificationEnabled = notificationEnabled,
                             notificationGranted = notificationGranted,
                             notificationMessage = notificationMessage,
-                            onNotificationEnabledChange = { toggleNotification(it) },
-                            onModuleLog = { showModuleLog = true },
-                            onAbout = { showAbout = true },
+                            onNotificationEnabledChange = settingNotificationChange,
+                            onModuleLog = settingModuleLog,
+                            onAbout = settingAbout,
                         )
                     }
 
@@ -752,6 +817,7 @@ fun FreePPSApp(
                                 deletedTask = null
                             },
                             modifier = Modifier
+                                .zIndex(2f)
                                 .align(Alignment.BottomCenter)
                                 .padding(16.dp),
                         )
@@ -777,8 +843,12 @@ fun FreePPSApp(
                         onSave = { saved ->
                             markConfigTouched()
                             tasksPersistenceEnabled = true
-                            val index = tasks.indexOfFirst { it.id == saved.id }
+                            // 编辑时若调度字段变化会生成新 ID；这里必须按编辑前的原始 ID 替换，
+                            // 否则会留下旧任务并新增一条，造成重复触发。
+                            val originalId = editingTask?.id
+                            val index = tasks.indexOfFirst { it.id == (originalId ?: saved.id) }
                             if (index >= 0) tasks[index] = saved else tasks.add(saved)
+                            editingTask = null
                             editorVisible = false
                         },
                         onBack = { editorVisible = false },
@@ -863,4 +933,41 @@ private fun AppTopBar(
             }
         },
     )
+}
+
+/**
+ * tab 常驻页容器：组合一次后保持存活，切换只改 alpha 与输入/语义可见性，
+ * 避免换页整屏重组合+重录绘制列表（真机实测 debug 包约 150ms/次）。
+ * 隐藏页消费全部指针事件并清空语义，保证触摸与无障碍只落在当前页。
+ */
+@Composable
+private fun TabPane(
+    selected: Boolean,
+    composed: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!composed) return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(if (selected) 1f else 0f)
+            .graphicsLayer { alpha = if (selected) 1f else 0f }
+            .then(
+                if (selected) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clearAndSetSemantics { }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                }
+            ),
+    ) {
+        content()
+    }
 }

@@ -31,11 +31,11 @@ import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.WifiConnectionInfo
 import me.freepps.tile.ui.component.AppDialog
+import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -90,7 +90,7 @@ fun PlacesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -183,15 +183,13 @@ fun PlacesScreen(
         }
 
         items(places, key = { it.id }) { place ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        editName = place.name
-                        editSsid = place.ssid
-                        editBssidCheck = place.bssidCheck
-                        editingPlace = place
-                    },
+            PlainCard(
+                onClick = {
+                    editName = place.name
+                    editSsid = place.ssid
+                    editBssidCheck = place.bssidCheck
+                    editingPlace = place
+                },
             ) {
                 Row(
                     modifier = Modifier
@@ -245,7 +243,7 @@ fun PlacesScreen(
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = "地点通过 WiFi 识别",

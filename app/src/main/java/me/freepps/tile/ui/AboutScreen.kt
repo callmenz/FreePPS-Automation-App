@@ -22,9 +22,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.freepps.tile.R
 import me.freepps.tile.ui.component.PageTopBar
+import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 @Composable
@@ -60,10 +60,8 @@ fun AboutScreen(onBack: () -> Unit) {
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                PlainCard(
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     BasicComponent(
                         title = "Seyud",
@@ -97,10 +95,8 @@ fun AboutScreen(onBack: () -> Unit) {
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                PlainCard(
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     BasicComponent(
                         title = stringResource(R.string.source_code),
@@ -124,10 +120,8 @@ fun AboutScreen(onBack: () -> Unit) {
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                PlainCard(
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     BasicComponent(
                         title = stringResource(R.string.license),

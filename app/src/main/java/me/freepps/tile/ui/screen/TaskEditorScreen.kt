@@ -25,12 +25,12 @@ import me.freepps.tile.model.TaskTrigger
 import me.freepps.tile.model.TaskUiModel
 import me.freepps.tile.ui.component.MiuixTimePickerDialog
 import me.freepps.tile.ui.component.PageTopBar
+import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
 import me.freepps.tile.ui.component.WeekdayChips
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TextField
@@ -39,6 +39,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val triggerTabs = listOf("定时", "连接 WiFi", "断开 WiFi")
 private val actionTabs = listOf("锁定 PPS", "暂停 PPS")
+
+private fun TaskUiModel.schedulingFieldsChanged(other: TaskUiModel): Boolean =
+    trigger != other.trigger ||
+        days != other.days ||
+        time != other.time ||
+        placeId != other.placeId ||
+        action != other.action
 
 @Composable
 fun TaskEditorScreen(
@@ -105,7 +112,7 @@ fun TaskEditorScreen(
 
             if (trigger == TaskTrigger.TIME) {
                 SectionLabel("时间")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                PlainCard {
                     BasicComponent(
                         title = "时间",
                         endActions = {
@@ -121,7 +128,7 @@ fun TaskEditorScreen(
             }
 
             SectionLabel(if (trigger == TaskTrigger.TIME) "地点（可选）" else "地点（必填）")
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 BasicComponent(
                     title = "地点",
                     endActions = {
@@ -142,7 +149,7 @@ fun TaskEditorScreen(
                 onTabSelected = { action = TaskAction.entries[it] },
             )
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 Text(
                     text = "选择「连接 WiFi / 断开 WiFi」时，时间字段自动隐藏，地点为必填；不在该地点时本次任务跳过。",
                     modifier = Modifier.padding(16.dp),
@@ -153,18 +160,23 @@ fun TaskEditorScreen(
 
             Button(
                 onClick = {
-                    onSave(
-                        TaskUiModel(
-                            id = initial?.id ?: System.currentTimeMillis(),
-                            name = name.trim(),
-                            enabled = initial?.enabled ?: true,
-                            trigger = trigger,
-                            days = days,
-                            time = if (trigger == TaskTrigger.TIME) time else "",
-                            placeId = placeId,
-                            action = action,
-                        )
+                    val saved = TaskUiModel(
+                        id = initial?.id ?: System.currentTimeMillis(),
+                        name = name.trim(),
+                        enabled = initial?.enabled ?: true,
+                        trigger = trigger,
+                        days = days,
+                        time = if (trigger == TaskTrigger.TIME) time else "",
+                        placeId = placeId,
+                        action = action,
                     )
+                    // 修改调度关键字段时生成新 ID，避免模块按旧 ID 的当日去重标记跳过新配置。
+                    val effective = if (initial != null && initial.schedulingFieldsChanged(saved)) {
+                        saved.copy(id = System.currentTimeMillis())
+                    } else {
+                        saved
+                    }
+                    onSave(effective)
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canSave,

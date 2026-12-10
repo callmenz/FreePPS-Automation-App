@@ -13,7 +13,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -26,7 +25,7 @@ fun AppDialog(
 ) {
     if (!show) return
     Dialog(onDismissRequest = onDismiss) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        PlainCard {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = title,

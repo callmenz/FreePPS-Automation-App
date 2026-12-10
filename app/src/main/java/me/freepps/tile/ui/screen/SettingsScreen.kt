@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,9 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.ThemeMode
+import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -44,9 +45,12 @@ fun SettingsScreen(
     onAbout: () -> Unit,
 ) {
     val context = LocalContext.current
-    val versionName = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName
-    }.getOrNull().orEmpty()
+    // binder 查询只作一次，避免每次重组都跨进程取包信息
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -56,7 +60,7 @@ fun SettingsScreen(
         item { SectionTitle("外观") }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = "主题模式",
@@ -81,7 +85,7 @@ fun SettingsScreen(
         item { SectionTitle("通知") }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 BasicComponent(
                     title = "状态通知",
                     summary = when {
@@ -103,7 +107,7 @@ fun SettingsScreen(
         item { SectionTitle("自动化") }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 BasicComponent(
                     title = "出差模式",
                     summary = "暂停全部自动任务，手动操作与磁贴仍可用",
@@ -120,7 +124,7 @@ fun SettingsScreen(
         item { SectionTitle("诊断") }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 BasicComponent(
                     title = "自动任务日志",
                     summary = "查看 WiFi 事件、任务执行记录与监听状态",
@@ -132,7 +136,7 @@ fun SettingsScreen(
         item { SectionTitle("关于") }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            PlainCard {
                 BasicComponent(
                     title = "版本",
                     endActions = {
