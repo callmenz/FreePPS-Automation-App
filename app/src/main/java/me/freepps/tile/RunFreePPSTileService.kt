@@ -14,7 +14,6 @@ import android.service.quicksettings.TileService
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import me.freepps.tile.data.AppPreferences
 import me.freepps.tile.util.NotificationState
 import me.freepps.tile.util.RootUtils
 import java.text.SimpleDateFormat
@@ -33,7 +32,6 @@ class RunFreePPSTileService : TileService() {
     private val prefsFileName = "tile_prefs"
     private val tileStateKey = "tile_state"
     private val tileTimeKey = "tile_time"
-    private val channelId = "freepps_status_channel"
     private val missingMark = "__FREEPPS_MODULE_MISSING__"
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -180,7 +178,7 @@ class RunFreePPSTileService : TileService() {
                     NotificationState.ACTION_REFRESH -> refreshAsync(stopId = startId)
                     NotificationState.ACTION_ENABLE -> refreshAsync(stopId = startId)
                     NotificationState.ACTION_DISABLE -> {
-                        disableNotificationFromAction()
+                        NotificationState.setEnabled(this, false)
                         stopSelf(startId)
                     }
                     else -> {
@@ -257,25 +255,13 @@ class RunFreePPSTileService : TileService() {
         sendBroadcast(intent)
     }
 
-    private fun disableNotification() {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(NotificationState.NOTIFICATION_ID)
-    }
-
-    /** 通知“关闭”操作：直接落偏好并取消通知，不依赖后台 startService。 */
-    private fun disableNotificationFromAction() {
-        AppPreferences.saveNotificationEnabled(this, false)
-        NotificationState.broadcastPreferencesChanged(this)
-        disableNotification()
-    }
-
     private fun createNotificationChannel() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                if (notificationManager.getNotificationChannel(channelId) == null) {
+                if (notificationManager.getNotificationChannel(NotificationState.CHANNEL_ID) == null) {
                     val channel = NotificationChannel(
-                        channelId,
+                        NotificationState.CHANNEL_ID,
                         getString(R.string.freepps_status),
                         NotificationManager.IMPORTANCE_LOW
                     ).apply {
@@ -321,7 +307,7 @@ class RunFreePPSTileService : TileService() {
             val closePendingIntent = PendingIntent.getService(this, 3, closeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-            val notification = NotificationCompat.Builder(this, channelId)
+            val notification = NotificationCompat.Builder(this, NotificationState.CHANNEL_ID)
                 .setContentTitle(getString(R.string.freepps_status))
                 .setContentText(lastToastMessage)
                 // 单色图标由系统着色，避免 Service 无法判断状态栏明暗时选错图标
@@ -357,11 +343,7 @@ class NotificationClickReceiver : BroadcastReceiver() {
                 }
                 "me.freepps.tile.FREEPPS_CLOSE_NOTIFICATION" -> {
                     Log.d("NotificationClickReceiver", "Close notification clicked")
-                    AppPreferences.saveNotificationEnabled(context, false)
-                    NotificationState.broadcastPreferencesChanged(context)
-                    val notificationManager =
-                        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    notificationManager.cancel(NotificationState.NOTIFICATION_ID)
+                    NotificationState.setEnabled(context, false)
                 }
             }
         } catch (e: Exception) {

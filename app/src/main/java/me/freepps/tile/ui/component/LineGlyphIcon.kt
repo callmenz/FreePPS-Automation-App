@@ -22,6 +22,9 @@ enum class LineGlyph {
     Tile,
     Toggle,
     ChevronRight,
+    CheckCircle,
+    ErrorCircle,
+    WarningCircle,
 }
 
 /**
@@ -33,8 +36,9 @@ fun LineGlyphIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 1.7.dp,
+    iconSize: Dp = 20.dp,
 ) {
-    Canvas(modifier = modifier.size(20.dp)) {
+    Canvas(modifier = modifier.size(iconSize)) {
         val u = size.minDimension / 20f
         val stroke = Stroke(
             width = strokeWidth.toPx(),
@@ -145,6 +149,48 @@ fun LineGlyphIcon(
                     lineTo(7.5f * u, 16f * u)
                 }
                 drawPath(chevron, color = tint, style = stroke)
+            }
+
+            LineGlyph.CheckCircle,
+            LineGlyph.ErrorCircle,
+            LineGlyph.WarningCircle,
+            -> {
+                drawCircle(
+                    color = tint,
+                    radius = 8f * u,
+                    center = point(10f, 10f),
+                    style = stroke,
+                )
+                when (glyph) {
+                    LineGlyph.CheckCircle -> {
+                        val check = Path().apply {
+                            moveTo(6f * u, 10.2f * u)
+                            lineTo(8.8f * u, 13f * u)
+                            lineTo(14f * u, 7.4f * u)
+                        }
+                        drawPath(check, color = tint, style = stroke)
+                    }
+
+                    LineGlyph.ErrorCircle -> {
+                        val cross = Path().apply {
+                            moveTo(7.4f * u, 7.4f * u)
+                            lineTo(12.6f * u, 12.6f * u)
+                            moveTo(12.6f * u, 7.4f * u)
+                            lineTo(7.4f * u, 12.6f * u)
+                        }
+                        drawPath(cross, color = tint, style = stroke)
+                    }
+
+                    LineGlyph.WarningCircle -> {
+                        val bang = Path().apply {
+                            moveTo(10f * u, 6.4f * u)
+                            lineTo(10f * u, 10.8f * u)
+                            moveTo(10f * u, 13.2f * u)
+                            lineTo(10f * u, 13.4f * u)
+                        }
+                        drawPath(bang, color = tint, style = stroke)
+                    }
+                }
             }
         }
     }

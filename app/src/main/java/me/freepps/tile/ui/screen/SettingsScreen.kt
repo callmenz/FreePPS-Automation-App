@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.ThemeMode
 import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
+import me.freepps.tile.util.NotificationAccess
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -38,9 +39,9 @@ fun SettingsScreen(
     travelMode: Boolean,
     onTravelModeChange: (Boolean) -> Unit,
     notificationEnabled: Boolean,
-    notificationGranted: Boolean,
-    notificationMessage: String?,
+    notificationAccess: NotificationAccess,
     onNotificationEnabledChange: (Boolean) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onModuleLog: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -88,12 +89,19 @@ fun SettingsScreen(
             PlainCard {
                 BasicComponent(
                     title = "状态通知",
-                    summary = when {
-                        !notificationEnabled -> "关闭后不再显示状态通知，磁贴仍可使用"
-                        !notificationGranted -> "系统通知权限未授予，请先在系统中授权"
-                        notificationMessage != null -> notificationMessage
-                        else -> "状态变化时显示通知，可随时关闭"
+                    summary = when (notificationAccess) {
+                        NotificationAccess.PERMISSION_REQUIRED -> "尚未授予通知权限，点此在系统设置中开启"
+                        NotificationAccess.APP_BLOCKED -> "系统已关闭应用通知，点此开启"
+                        NotificationAccess.CHANNEL_BLOCKED -> "系统已关闭状态通知类别，点此开启"
+                        NotificationAccess.ALLOWED -> if (notificationEnabled) {
+                            "状态变化时显示通知"
+                        } else {
+                            "状态通知已关闭，磁贴仍可使用"
+                        }
                     },
+                    onClick = if (notificationAccess == NotificationAccess.ALLOWED) {
+                        { onNotificationEnabledChange(!notificationEnabled) }
+                    } else onOpenNotificationSettings,
                     endActions = {
                         Switch(
                             checked = notificationEnabled,
@@ -111,6 +119,7 @@ fun SettingsScreen(
                 BasicComponent(
                     title = "出差模式",
                     summary = "暂停全部自动任务，手动操作与磁贴仍可用",
+                    onClick = { onTravelModeChange(!travelMode) },
                     endActions = {
                         Switch(
                             checked = travelMode,
@@ -157,7 +166,7 @@ fun SettingsScreen(
 
         item {
             Text(
-                text = "自动任务基于系统 WiFi 事件触发，无定时轮询；Root 权限状态请在首页查看与刷新",
+                text = "模块按设定时间和 WiFi 事件执行自动任务。Root 权限可在首页查看与刷新。",
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

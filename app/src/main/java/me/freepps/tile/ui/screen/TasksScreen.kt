@@ -7,16 +7,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,17 +35,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskUiModel
+import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
 import me.freepps.tile.ui.component.TaskCard
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
+import me.freepps.tile.util.ModuleLogStore
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -52,10 +62,34 @@ fun TasksScreen(
     onDelete: (TaskUiModel, Int) -> Unit,
     onEdit: (TaskUiModel) -> Unit,
     onAdd: () -> Unit,
+    onOpenLogs: () -> Unit,
+    refreshKey: Int = 0,
 ) {
     val enabledCount = tasks.count { it.enabled }
     // 地点表转 map，避免每条任务在组合期做 O(n) 线性查找
     val placeById = remember(places) { places.associateBy { it.id } }
+    val logStore = remember { ModuleLogStore() }
+    var recent by remember { mutableStateOf<List<LogView>>(emptyList()) }
+    var recentLoading by remember { mutableStateOf(true) }
+    var recentFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(refreshKey) {
+        recentLoading = true
+        val today = LocalDate.now()
+        val result = withContext(Dispatchers.IO) {
+            logStore.load(today).map { logsByDay ->
+                logsByDay[today]?.taskLines.orEmpty().takeLast(2)
+            }
+        }
+        result.onSuccess { lines ->
+            recent = lines.map { buildLogView(it.raw, isTask = true) }
+            recentFailed = false
+        }.onFailure {
+            recentFailed = true
+        }
+        recentLoading = false
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -118,19 +152,83 @@ fun TasksScreen(
         item { SectionTitle("最近执行") }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                BasicComponent(
-                    title = "暂无执行记录",
-                    endActions = {
-                        Text(
-                            text = "见「设置 → 自动任务日志」",
-                            fontSize = 12.sp,
+            PlainCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    when {
+                        recentLoading -> Text(
+                            text = "正在读取今天的执行记录…",
+                            fontSize = 11.5.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                    },
-                )
+                        recentFailed -> Text(
+                            text = "无法读取今天的执行记录",
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                        recent.isEmpty() -> Text(
+                            text = "今天还没有执行记录",
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        else -> recent.forEach { view -> RecentExecutionRow(view) }
+                    }
+                    Text(
+                        text = "查看全部日志（按天） ›",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenLogs)
+                            .padding(vertical = 4.dp),
+                        fontSize = 11.5.sp,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
             }
         }
+    }
+}
+
+/** 任务页紧凑执行行：时间、结果色标、任务名。 */
+@Composable
+private fun RecentExecutionRow(view: LogView) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MiuixTheme.colorScheme.surface)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(view.accent),
+        )
+        Text(
+            text = view.time,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Text(
+            text = view.badge,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = view.accent,
+        )
+        Text(
+            text = view.title,
+            modifier = Modifier.weight(1f),
+            fontSize = 11.5.sp,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

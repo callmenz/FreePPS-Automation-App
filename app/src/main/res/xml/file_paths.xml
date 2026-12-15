@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只暴露缓存目录下的导出文件；文件名由 App 生成。 -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

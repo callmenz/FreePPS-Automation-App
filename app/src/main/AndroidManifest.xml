@@ -41,11 +41,6 @@
             </intent-filter>
         </service>
 
-        <receiver
-            android:name=".DebugCommandReceiver"
-            android:enabled="@bool/debug_cli_enabled"
-            android:exported="true" />
-
         <!-- 仅接收本 App 显式 PendingIntent 的通知操作 -->
         <receiver android:name=".NotificationClickReceiver"
                   android:enabled="true"
@@ -56,6 +51,17 @@
                 <action android:name="me.freepps.tile.FREEPPS_CLOSE_NOTIFICATION" />
             </intent-filter>
         </receiver>
+
+        <!-- 日志导出：只共享 cache/exports 下的 TXT，不申请存储权限 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

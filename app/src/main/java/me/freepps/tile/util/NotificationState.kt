@@ -1,11 +1,20 @@
 package me.freepps.tile.util
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import me.freepps.tile.data.AppPreferences
+
+enum class NotificationAccess { ALLOWED, PERMISSION_REQUIRED, APP_BLOCKED, CHANNEL_BLOCKED }
 
 object NotificationState {
     const val NOTIFICATION_ID = 1
+    const val CHANNEL_ID = "freepps_status_channel"
 
     const val ACTION_STATE_CHANGED = "me.freepps.tile.FREEPPS_STATE_CHANGED"
     const val ACTION_PREFERENCES_CHANGED = "me.freepps.tile.FREEPPS_NOTIFICATION_PREFERENCES_CHANGED"
@@ -30,11 +39,47 @@ object NotificationState {
 
     fun isEnabled(context: Context): Boolean = AppPreferences.loadNotificationEnabled(context)
 
+    fun access(context: Context): NotificationAccess {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        val appEnabled = manager.areNotificationsEnabled()
+        return classifyAccess(permissionGranted, appEnabled, manager.getNotificationChannel(CHANNEL_ID)?.importance)
+    }
+
+    internal fun classifyAccess(
+        permissionGranted: Boolean,
+        appEnabled: Boolean,
+        channelImportance: Int?,
+    ): NotificationAccess = when {
+        !permissionGranted -> NotificationAccess.PERMISSION_REQUIRED
+        !appEnabled -> NotificationAccess.APP_BLOCKED
+        channelImportance == NotificationManager.IMPORTANCE_NONE -> NotificationAccess.CHANNEL_BLOCKED
+        else -> NotificationAccess.ALLOWED
+    }
+
+    fun settingsIntent(context: Context): Intent {
+        val intent = if (access(context) == NotificationAccess.CHANNEL_BLOCKED) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        }
+        return intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        AppPreferences.saveNotificationEnabled(context, enabled)
+        if (enabled) {
+            context.startService(enabledIntent(context))
+        } else {
+            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        }
+        broadcastPreferencesChanged(context)
+    }
+
     fun enabledIntent(context: Context): Intent =
         Intent(context, me.freepps.tile.RunFreePPSTileService::class.java).setAction(ACTION_ENABLE)
-
-    fun disabledIntent(context: Context): Intent =
-        Intent(context, me.freepps.tile.RunFreePPSTileService::class.java).setAction(ACTION_DISABLE)
 
     fun refreshIntent(context: Context): Intent =
         Intent(context, me.freepps.tile.RunFreePPSTileService::class.java).setAction(ACTION_REFRESH)

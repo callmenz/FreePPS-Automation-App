@@ -1,56 +1,55 @@
 package me.freepps.tile
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
-import me.freepps.tile.data.AppPreferences
 import me.freepps.tile.ui.FreePPSApp
+import me.freepps.tile.util.NotificationAccess
 import me.freepps.tile.util.NotificationState
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { finishNotificationRequest() }
+
+    private val notificationSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { finishNotificationRequest() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        notificationPermissionLauncher = registerForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { granted ->
-            if (granted) {
-                AppPreferences.saveNotificationEnabled(this, true)
-                startService(NotificationState.enabledIntent(this))
-            }
-            NotificationState.broadcastPreferencesChanged(this)
-        }
-
         setContent {
             FreePPSApp(
-                requestNotificationPermission = { requestNotificationPermission() },
+                enableNotification = ::enableNotification,
+                openNotificationSettings = ::openNotificationSettings,
             )
         }
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ActivityCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            AppPreferences.saveNotificationEnabled(this, true)
-            startService(NotificationState.enabledIntent(this))
-            NotificationState.broadcastPreferencesChanged(this)
-            return
+    private fun enableNotification() {
+        when (NotificationState.access(this)) {
+            NotificationAccess.ALLOWED -> NotificationState.setEnabled(this, true)
+            NotificationAccess.PERMISSION_REQUIRED ->
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            NotificationAccess.APP_BLOCKED, NotificationAccess.CHANNEL_BLOCKED -> openNotificationSettings()
         }
-        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun openNotificationSettings() {
+        notificationSettingsLauncher.launch(NotificationState.settingsIntent(this))
+    }
+
+    private fun finishNotificationRequest() {
+        if (NotificationState.access(this) == NotificationAccess.ALLOWED) {
+            NotificationState.setEnabled(this, true)
+        } else {
+            NotificationState.broadcastPreferencesChanged(this)
+        }
     }
 }

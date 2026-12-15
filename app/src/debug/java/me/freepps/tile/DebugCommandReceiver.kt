@@ -1,12 +1,9 @@
 package me.freepps.tile
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +14,9 @@ import me.freepps.tile.data.AppPreferences
 import me.freepps.tile.data.FakeFreePpsData
 import me.freepps.tile.util.DebugCommandStore
 import me.freepps.tile.util.ModuleConfigExporter
+import me.freepps.tile.util.ModuleConfigSync
+import me.freepps.tile.util.configSignature
+import me.freepps.tile.util.NotificationAccess
 import me.freepps.tile.util.NotificationState
 import me.freepps.tile.util.PpsController
 import me.freepps.tile.util.RootUtils
@@ -37,11 +37,12 @@ class DebugCommandReceiver : BroadcastReceiver() {
         val scope = debugScope
         scope.execute {
             val started = System.currentTimeMillis()
+            if (!BUSY.compareAndSet(false, true)) {
+                android.util.Log.w(TAG, "已有调试命令在运行")
+                pending.finish()
+                return@execute
+            }
             try {
-                if (!BUSY.compareAndSet(false, true)) {
-                    DebugCommandStore.writeError(appContext, command, "BUSY", "命令正在执行")
-                    return@execute
-                }
                 if (!DebugCommandStore.begin(appContext, command)) {
                     DebugCommandStore.writeError(appContext, command, "OUTPUT_UNAVAILABLE", "结果目录不可用")
                     return@execute
@@ -68,24 +69,6 @@ class DebugCommandReceiver : BroadcastReceiver() {
     ) {
         val args = intent.getStringExtra(EXTRA_ARG)?.trim().orEmpty()
         val args2 = intent.getStringExtra(EXTRA_ARG2)?.trim().orEmpty()
-        val suppliedToken = intent.getStringExtra(EXTRA_TOKEN)
-
-        // token 命令用于让 shell 获取 token，不要求 token 本身。
-        // 接收器仅在 debug 构建启用；release 构建完全不可用。
-        if (command == "token") {
-            val token = DebugCommandStore.getOrCreateToken(context)
-                .getOrElse {
-                    DebugCommandStore.writeError(context, command, "TOKEN_FAILED", it.message ?: "token 生成失败")
-                    return
-                }
-            writeOk(context, command, listOf("token=$token"))
-            return
-        }
-
-        if (!DebugCommandStore.validateToken(context, suppliedToken)) {
-            DebugCommandStore.writeError(context, command, "INVALID_TOKEN", "token 无效或缺失")
-            return
-        }
 
         when (command) {
             "help" -> writeOk(context, command, HELP_LINES)
@@ -96,7 +79,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
                     "package=${context.packageName}",
                     "versionName=${versionName(context)}",
                     "versionCode=${versionCode(context)}",
-                    "debugApi=1",
+                    "debugApi=2",
                 ),
             )
             "state" -> commandState(context)
@@ -239,6 +222,10 @@ class DebugCommandReceiver : BroadcastReceiver() {
     }
 
     private suspend fun commandSyncConfig(context: Context) {
+        if (!AppPreferences.isBootstrapDone(context) || AppPreferences.isBootstrapPending(context)) {
+            DebugCommandStore.writeError(context, "sync-config", "CONFIG_NOT_READY", "请先在应用内完成配置导入")
+            return
+        }
         val places = AppPreferences.loadPlaces(context, FakeFreePpsData.places())
         val tasks = AppPreferences.loadTasks(context, FakeFreePpsData.tasks())
         if (places.corrupted || tasks.corrupted) {
@@ -254,17 +241,31 @@ class DebugCommandReceiver : BroadcastReceiver() {
             DebugCommandStore.writeError(context, "sync-config", "ROOT_UNAVAILABLE", "root 权限不可用")
             return
         }
+        val travelMode = AppPreferences.loadTravelMode(context)
+        val config = ModuleConfigSync.Config(
+            configSignature(places.items, tasks.items, travelMode), places.items, tasks.items, travelMode,
+        )
+        fun isCurrent() = AppPreferences.isBootstrapDone(context) &&
+            !AppPreferences.isBootstrapPending(context) && config.matchesStored(
+                AppPreferences.loadPlaces(context, emptyList()),
+                AppPreferences.loadTasks(context, emptyList()),
+                AppPreferences.loadTravelMode(context),
+            )
         var lastError: String? = null
         var applied = false
         for (attempt in 0 until 3) {
             val result = ModuleConfigExporter.export(
                 context = context,
-                places = places.items,
-                tasks = tasks.items,
-                travelMode = AppPreferences.loadTravelMode(context),
-                isSnapshotCurrent = { true },
+                places = config.places,
+                tasks = config.tasks,
+                travelMode = config.travelMode,
+                isSnapshotCurrent = ::isCurrent,
             )
-            if (result.isSuccess && result.getOrThrow().applied) {
+            if (result.isSuccess) {
+                if (!result.getOrThrow().applied) {
+                    DebugCommandStore.writeError(context, "sync-config", "CONFIG_CHANGED", "本地配置已变化，请重新同步")
+                    return
+                }
                 applied = true
                 break
             }
@@ -290,17 +291,11 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 return
             }
         }
-        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            DebugCommandStore.writeError(context, "set-notification", "PERMISSION", "缺少通知权限")
+        if (enabled && NotificationState.access(context) != NotificationAccess.ALLOWED) {
+            DebugCommandStore.writeError(context, "set-notification", "PERMISSION", "请在系统中允许应用及状态通知类别")
             return
         }
-        val intent = if (enabled) NotificationState.enabledIntent(context) else NotificationState.disabledIntent(context)
-        context.startService(intent)
-        AppPreferences.saveNotificationEnabled(context, enabled)
-        NotificationState.broadcastPreferencesChanged(context)
+        NotificationState.setEnabled(context, enabled)
         writeOk(context, "set-notification", listOf("enabled=$enabled"))
     }
 
@@ -345,13 +340,9 @@ class DebugCommandReceiver : BroadcastReceiver() {
     }
 
     private suspend fun commandTaskRecheck(context: Context) {
-        val config = TaskTestSupport.readModuleConfig().getOrElse {
-            DebugCommandStore.writeError(context, "task-recheck", "ROOT_READ_FAILED", it.message ?: "读取模块配置失败")
-            return
-        }
         val historyBefore = TaskTestSupport.historyTail(5000).getOrDefault("").lineSequence().count()
-        val receipt = TaskTestSupport.applyRawBundle(config).getOrElse {
-            DebugCommandStore.writeError(context, "task-recheck", "APPLY_FAILED", it.message ?: "回写配置失败")
+        val receipt = RootUtils.recheckModuleTasks().getOrElse {
+            DebugCommandStore.writeError(context, "task-recheck", "RECHECK_FAILED", it.message ?: "重算失败")
             return
         }
         delay(1500)
@@ -373,60 +364,18 @@ class DebugCommandReceiver : BroadcastReceiver() {
     }
 
     private suspend fun commandTaskRun(context: Context, arg: String) {
-        if (arg.isBlank()) {
-            DebugCommandStore.writeError(context, "task-run", "INVALID_ARG", "缺少任务 id")
+        val before = PpsController.read()
+        val receipt = RootUtils.testModuleTask(arg).getOrElse {
+            DebugCommandStore.writeError(context, "task-run", "TASK_FAILED", it.message ?: "任务测试失败")
             return
         }
-        val config = TaskTestSupport.readModuleConfig().getOrElse {
-            DebugCommandStore.writeError(context, "task-run", "ROOT_READ_FAILED", it.message ?: "读取模块配置失败")
-            return
-        }
-        val task = TaskTestSupport.findTask(config.tasks, arg)
-        if (task == null) {
-            DebugCommandStore.writeError(context, "task-run", "TASK_NOT_FOUND", "任务不存在: $arg")
-            return
-        }
-        val beforeFree = RootUtils.runRootCommand("cat /data/adb/freepps/free 2>/dev/null || true", 6)
-            .getOrDefault("").trim()
-        val (dow, hhMm) = TaskTestSupport.todayDowAndHhMm()
-        val tempId = "__cli_test_${System.currentTimeMillis()}__"
-        val tempName = "CLI测试-${task.name.ifBlank { arg }}"
-        val tempTask = "$tempId|1|TIME|$dow|$hhMm||${task.action}|$tempName\n"
-        val historyBefore = TaskTestSupport.historyTail(5000).getOrDefault("").lineSequence().count()
-
-        val applyResult = TaskTestSupport.applyRawBundle(tempTask, config.places, config.settings)
-        if (applyResult.isFailure) {
-            DebugCommandStore.writeError(
-                context,
-                "task-run",
-                "APPLY_FAILED",
-                applyResult.exceptionOrNull()?.message ?: "临时配置写入失败",
-            )
-            return
-        }
-        delay(2000)
-        val afterFree = RootUtils.runRootCommand("cat /data/adb/freepps/free 2>/dev/null || true", 6)
-            .getOrDefault("").trim()
-        val historyAfter = TaskTestSupport.historyTail(5000).getOrDefault("")
-        val allLines = historyAfter.lineSequence().toList()
-        val newLines = allLines.drop(historyBefore.coerceAtMost(allLines.size)).filter { it.contains(tempName) }
-
-        val restoreResult = TaskTestSupport.applyRawBundle(config)
-        val restored = restoreResult.isSuccess
-
-        val lines = mutableListOf<String>()
-        lines += "originalTask=${task.raw}"
-        lines += "tempTask=${tempTask.trim()}"
-        lines += "beforeFree=$beforeFree"
-        lines += "afterFree=$afterFree"
-        lines += "restored=$restored"
-        lines += "newLines=${newLines.size}"
-        lines += "--- new task_history lines ---"
-        lines += newLines
-        if (!restored) {
-            lines += "restoreError=${restoreResult.exceptionOrNull()?.message ?: "未知错误"}"
-        }
-        writeOk(context, "task-run", lines)
+        PpsController.refreshTile(context)
+        writeOk(context, "task-run", listOf(
+            "taskId=$arg",
+            "receipt=$receipt",
+            "before=${before.name}",
+            "after=${PpsController.read().name}",
+        ))
     }
 
     private fun writeOk(context: Context, command: String, lines: List<String>) {
@@ -462,12 +411,10 @@ class DebugCommandReceiver : BroadcastReceiver() {
         const val EXTRA_CMD = "cmd"
         const val EXTRA_ARG = "arg"
         const val EXTRA_ARG2 = "arg2"
-        const val EXTRA_TOKEN = "token"
         private const val TAG = "DebugCommand"
         private val BUSY = AtomicBoolean(false)
         private val debugScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val HELP_LINES = listOf(
-            "token | 获取当前安装 token（仅 debug 构建）",
             "help | 显示本帮助",
             "version | 显示 App 与调试接口版本",
             "state | 显示 PPS 状态与 root 可用性",
@@ -479,9 +426,9 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "sync-config | 将 App 配置同步到模块",
             "set-notification <on|off> | 开关通知",
             "task-list [id] | 查看模块完整任务配置",
-            "task-recheck | 原样回写配置触发时间任务重算",
-            "task-run <id> | 用临时任务测试指定任务的执行（会真实改变 PPS 状态）",
-            "调用方式: am broadcast -n <pkg>/.DebugCommandReceiver -a $ACTION --es cmd <command> [--es token <token>]",
+            "task-recheck | 请求时间任务重算",
+            "task-run <id> | 测试指定任务的 PPS 动作（会真实改变状态）",
+            "调试接收器要求调用者拥有 android.permission.DUMP 权限",
         )
     }
 }

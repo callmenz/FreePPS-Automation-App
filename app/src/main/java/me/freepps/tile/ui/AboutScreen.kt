@@ -27,6 +27,8 @@ import me.freepps.tile.ui.component.SectionTitle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Scaffold
 
+private const val APP_REPOSITORY = "https://github.com/callmenz/FreePPS-Automation-App"
+
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -100,11 +102,11 @@ fun AboutScreen(onBack: () -> Unit) {
                 ) {
                     BasicComponent(
                         title = stringResource(R.string.source_code),
-                        summary = "https://github.com/Seyud/FreePPS",
+                        summary = APP_REPOSITORY,
                         onClick = {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/Seyud/FreePPS")
+                                Uri.parse(APP_REPOSITORY)
                             )
                             context.startActivity(intent)
                         }
@@ -129,7 +131,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         onClick = {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/Seyud/FreePPS/blob/main/LICENSE")
+                                Uri.parse("$APP_REPOSITORY/blob/HEAD/LICENSE")
                             )
                             context.startActivity(intent)
                         }

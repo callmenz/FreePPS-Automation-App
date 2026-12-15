@@ -35,7 +35,10 @@ object ModuleConfigExporter {
         val tasksRaw: String,
         val placesRaw: String,
         val settingsRaw: String,
+        val version: Long? = null,
     ) {
+        internal val syncStamp: String by lazy { calculateSyncStamp() }
+
         val hasContent: Boolean
             get() = tasksRaw.isNotBlank() || placesRaw.isNotBlank() || settingsRaw.isNotBlank()
     }
@@ -50,9 +53,29 @@ object ModuleConfigExporter {
 
     /**
      * 导出前读取模块现有配置，用于保留 manual_protect 与自动收集的 BSSID。
-     * 文件不存在时返回空内容（模块未安装），Root 读取失败时返回失败。
+     * 模块缺失或读取失败时保留未完成的首次导入。旧模块缺少单个配置文件时该项为空。
      */
     fun readModuleSnapshot(): Result<ModuleSnapshot> {
+        val response = RootUtils.readConfigSnapshot().getOrElse { return Result.failure(it) }
+        if (response != null) {
+            return runCatching {
+                val fields = mutableMapOf<String, String>()
+                response.lineSequence().forEach { line ->
+                    val separator = line.indexOf(':')
+                    require(separator > 0) { "模块快照格式错误" }
+                    val name = line.substring(0, separator)
+                    require(fields.put(name, line.substring(separator + 1)) == null) { "模块快照字段重复" }
+                }
+                fun decode(name: String): String {
+                    val value = fields.getValue(name)
+                    return String(android.util.Base64.decode(value, android.util.Base64.NO_WRAP), Charsets.UTF_8)
+                }
+                val version = fields.getValue("version").toLong()
+                require(version >= 0) { "无效的模块配置版本" }
+                ModuleSnapshot(decode("tasks"), decode("places"), decode("settings"), version)
+            }
+        }
+
         val tasks = RootUtils.readRootFileBase64("$DATA_DIR/task_config").getOrElse {
             return Result.failure(IllegalStateException("读取模块任务配置失败：${it.message}"))
         }
@@ -94,7 +117,7 @@ object ModuleConfigExporter {
                 warnings += "地点 id「$id」重复，已跳过后续行"
                 return@forEachIndexed
             }
-            val ssid = decodeSsid(parts[2])
+            val ssid = decodeField(parts[2])
             if (ssid.isBlank()) {
                 warnings += "地点「$id」缺少 SSID，已跳过"
                 return@forEachIndexed
@@ -255,6 +278,110 @@ object ModuleConfigExporter {
         )
     }
 
+    internal fun buildSnapshot(
+        places: List<PlaceUiModel>,
+        tasks: List<TaskUiModel>,
+        travelMode: Boolean,
+        manualProtect: Int,
+        modulePlaces: List<ModulePlace>,
+    ): ModuleSnapshot {
+        val exportedPlaceIds = mutableSetOf<String>()
+        val placeBody = buildString {
+            places.forEach { place ->
+                val id = sanitizeId(place.id)
+                if (id.isBlank()) {
+                    throw ExportFailure("存在缺少 id 的地点，无法同步", retryable = false)
+                }
+                if (!exportedPlaceIds.add(id)) {
+                    throw ExportFailure("地点 id「$id」重复，无法同步", retryable = false)
+                }
+                if (place.ssid.isBlank()) {
+                    throw ExportFailure("地点「${place.name.ifBlank { id }}」缺少 SSID，无法同步", false)
+                }
+                val unionBssids = unionBssids(id, place, modulePlaces)
+                if (place.bssidCheck && unionBssids.isEmpty()) {
+                    throw ExportFailure(
+                        "地点「${place.name.ifBlank { id }}」启用 BSSID 校验但没有 BSSID，" +
+                            "请重新连接该 WiFi 或关闭 BSSID 校验",
+                        retryable = false,
+                    )
+                }
+                append(id).append('|')
+                    .append(sanitizeText(place.name)).append('|')
+                    // SSID 使用与模块一致的百分号编码，避免 | 与换行破坏行协议
+                    .append(encodeSsid(place.ssid)).append('|')
+                    .append(unionBssids.joinToString(",")).append('|')
+                    .append(if (place.bssidCheck) 1 else 0).append('\n')
+            }
+        }
+
+        val taskBody = buildString {
+            tasks.forEach { task ->
+                val placeId = task.placeId?.let(::sanitizeId)?.ifBlank { null }
+                if (task.trigger != TaskTrigger.TIME && placeId == null) {
+                    // 删除地点后遗留的停用任务：模块会接受该行，但 App 主动跳过，避免无意义数据
+                    if (!task.enabled) return@forEach
+                    throw ExportFailure(
+                        "任务「${task.name}」已启用但未选择地点，请先选择地点或停用该任务",
+                        retryable = false,
+                    )
+                }
+                if (task.trigger != TaskTrigger.TIME && task.enabled &&
+                    placeId !in exportedPlaceIds
+                ) {
+                    throw ExportFailure(
+                        "任务「${task.name}」引用了已删除的地点，请重新选择地点",
+                        retryable = false,
+                    )
+                }
+                if (task.trigger == TaskTrigger.TIME && !TIME_REGEX.matches(task.time)) {
+                    throw ExportFailure(
+                        "任务「${task.name}」的时间格式无效，请重新设置时间",
+                        retryable = false,
+                    )
+                }
+                // TIME 任务的失效地点直接清空，避免导出悬空引用
+                val effectivePlaceId = when {
+                    task.trigger == TaskTrigger.TIME -> placeId?.takeIf { it in exportedPlaceIds }
+                    else -> placeId
+                }
+                val trigger = when (task.trigger) {
+                    TaskTrigger.TIME -> "TIME"
+                    TaskTrigger.WIFI_CONNECT -> "WIFI_CONNECT"
+                    TaskTrigger.WIFI_DISCONNECT -> "WIFI_DISCONNECT"
+                }
+                val action = when (task.action) {
+                    TaskAction.LOCK -> "LOCK"
+                    TaskAction.PAUSE -> "PAUSE"
+                }
+                val days = task.days.filter { it in 1..7 }.sorted().joinToString(",")
+                val time = if (task.trigger == TaskTrigger.TIME) task.time else ""
+                append(task.id).append('|')
+                    .append(if (task.enabled) 1 else 0).append('|')
+                    .append(trigger).append('|')
+                    .append(days).append('|')
+                    .append(time).append('|')
+                    .append(effectivePlaceId.orEmpty()).append('|')
+                    .append(action).append('|')
+                    .append(sanitizeText(task.name)).append('\n')
+            }
+        }
+
+        if (exportedPlaceIds.size > MAX_PLACES) {
+            throw ExportFailure("地点数量超过模块上限（$MAX_PLACES）", retryable = false)
+        }
+        val taskCount = taskBody.count { it == '\n' }
+        if (taskCount > MAX_TASKS) {
+            throw ExportFailure("任务数量超过模块上限（$MAX_TASKS）", retryable = false)
+        }
+
+        val settingsBody = buildString {
+            append("travel_mode=").append(if (travelMode) 1 else 0).append('\n')
+            append("manual_protect=").append(manualProtect).append('\n')
+        }
+        return ModuleSnapshot(taskBody, placeBody, settingsBody)
+    }
+
     /**
      * 导出并应用配置。串行执行；应用前通过 [isSnapshotCurrent] 检查快照是否仍是最新，
      * 旧快照直接返回 applied=false，避免旧配置后落盘覆盖新配置。
@@ -279,125 +406,45 @@ object ModuleConfigExporter {
             val manualProtect = moduleSettings.manualProtect
                 ?: AppPreferences.loadManualProtect(context)
 
-            val exportedPlaceIds = mutableSetOf<String>()
-            val placeBody = buildString {
-                places.forEach { place ->
-                    val id = sanitizeId(place.id)
-                    if (id.isBlank()) {
-                        throw ExportFailure("存在缺少 id 的地点，无法同步", retryable = false)
-                    }
-                    if (!exportedPlaceIds.add(id)) {
-                        throw ExportFailure("地点 id「$id」重复，无法同步", retryable = false)
-                    }
-                    if (place.ssid.isBlank()) {
-                        throw ExportFailure("地点「${place.name.ifBlank { id }}」缺少 SSID，无法同步", false)
-                    }
-                    val unionBssids = unionBssids(place, modulePlaces)
-                    if (place.bssidCheck && unionBssids.isEmpty()) {
-                        throw ExportFailure(
-                            "地点「${place.name.ifBlank { id }}」启用 BSSID 校验但没有 BSSID，" +
-                                "请重新连接该 WiFi 或关闭 BSSID 校验",
-                            retryable = false,
-                        )
-                    }
-                    append(id).append('|')
-                        .append(sanitizeText(place.name)).append('|')
-                        // SSID 使用与模块一致的百分号编码，避免 | 与换行破坏行协议
-                        .append(encodeSsid(place.ssid)).append('|')
-                        .append(unionBssids.joinToString(",")).append('|')
-                        .append(if (place.bssidCheck) 1 else 0).append('\n')
+            if (!isSnapshotCurrent()) return@synchronized ExportOutcome(applied = false)
+            val desired = buildSnapshot(places, tasks, travelMode, manualProtect, modulePlaces)
+            val base = AppPreferences.moduleBase(context)
+                ?: AppPreferences.loadLastExportedKey(context)?.let(::legacyModuleBase)
+            val guard = ConfigSyncGuard(base, AppPreferences.moduleAttempt(context))
+            val needsWrite = guard.needsWrite(moduleSnapshot, desired)
+            val target = desired.syncStamp
+            if (needsWrite) {
+                val bundle = buildString {
+                    append(encodePayload("tasks", desired.tasksRaw))
+                    append(encodePayload("places", desired.placesRaw))
+                    append(encodePayload("settings", desired.settingsRaw))
+                }
+                if (!isSnapshotCurrent()) return@synchronized ExportOutcome(applied = false)
+                guard.verifyLegacySnapshot(moduleSnapshot, ::readModuleSnapshot)
+                // 即使进程在 apply-all 提交后退出，也能区分自己的写入与其他端的修改。
+                if (!AppPreferences.prepareModuleWrite(context, moduleSnapshot.syncStamp, target)) {
+                    throw ExportFailure("无法记录待提交的模块配置，已取消同步", retryable = false)
+                }
+                if (!isSnapshotCurrent()) {
+                    AppPreferences.rejectModuleWrite(context)
+                    return@synchronized ExportOutcome(applied = false)
+                }
+                val result = RootUtils.applyConfigBundle(bundle, moduleSnapshot.version)
+                val receipt = result.getOrElse { it.message ?: "提交配置失败" }.trim()
+                if (result.isFailure || !receipt.startsWith("OK|apply|")) {
+                    // 明确拒绝时本次没有提交。超时等不确定结果保留目标签名，供下次读回核对。
+                    if (receipt.startsWith("ERR|")) AppPreferences.rejectModuleWrite(context)
+                    throw applyFailure(receipt)
                 }
             }
-
-            val taskBody = buildString {
-                tasks.forEach { task ->
-                    val placeId = task.placeId?.let(::sanitizeId)?.ifBlank { null }
-                    if (task.trigger != TaskTrigger.TIME && placeId == null) {
-                        // 删除地点后遗留的停用任务：模块会接受该行，但 App 主动跳过，避免无意义数据
-                        if (!task.enabled) return@forEach
-                        throw ExportFailure(
-                            "任务「${task.name}」已启用但未选择地点，请先选择地点或停用该任务",
-                            retryable = false,
-                        )
-                    }
-                    if (task.trigger != TaskTrigger.TIME && task.enabled &&
-                        placeId !in exportedPlaceIds
-                    ) {
-                        throw ExportFailure(
-                            "任务「${task.name}」引用了已删除的地点，请重新选择地点",
-                            retryable = false,
-                        )
-                    }
-                    if (task.trigger == TaskTrigger.TIME && !TIME_REGEX.matches(task.time)) {
-                        throw ExportFailure(
-                            "任务「${task.name}」的时间格式无效，请重新设置时间",
-                            retryable = false,
-                        )
-                    }
-                    // TIME 任务的失效地点直接清空，避免导出悬空引用
-                    val effectivePlaceId = when {
-                        task.trigger == TaskTrigger.TIME -> placeId?.takeIf { it in exportedPlaceIds }
-                        else -> placeId
-                    }
-                    val trigger = when (task.trigger) {
-                        TaskTrigger.TIME -> "TIME"
-                        TaskTrigger.WIFI_CONNECT -> "WIFI_CONNECT"
-                        TaskTrigger.WIFI_DISCONNECT -> "WIFI_DISCONNECT"
-                    }
-                    val action = when (task.action) {
-                        TaskAction.LOCK -> "LOCK"
-                        TaskAction.PAUSE -> "PAUSE"
-                    }
-                    val days = task.days.filter { it in 1..7 }.sorted().joinToString(",")
-                    val time = if (task.trigger == TaskTrigger.TIME) task.time else ""
-                    append(task.id).append('|')
-                        .append(if (task.enabled) 1 else 0).append('|')
-                        .append(trigger).append('|')
-                        .append(days).append('|')
-                        .append(time).append('|')
-                        .append(effectivePlaceId.orEmpty()).append('|')
-                        .append(action).append('|')
-                        .append(sanitizeText(task.name)).append('\n')
-                }
+            // 读回内容一致时也确认本地状态，不重复提交或唤醒调度器。
+            if (!AppPreferences.confirmModuleSnapshot(context, target, manualProtect)) {
+                throw ExportFailure("无法保存模块配置的确认记录", retryable = false)
             }
-
-            if (exportedPlaceIds.size > MAX_PLACES) {
-                throw ExportFailure("地点数量超过模块上限（$MAX_PLACES）", retryable = false)
-            }
-            val taskCount = taskBody.count { it == '\n' }
-            if (taskCount > MAX_TASKS) {
-                throw ExportFailure("任务数量超过模块上限（$MAX_TASKS）", retryable = false)
-            }
-
-            val settingsBody = buildString {
-                append("travel_mode=").append(if (travelMode) 1 else 0).append('\n')
-                append("manual_protect=").append(manualProtect).append('\n')
-            }
-
-            val bundle = buildString {
-                append(encodePayload("tasks", taskBody))
-                append(encodePayload("places", placeBody))
-                append(encodePayload("settings", settingsBody))
-            }
-
-            if (!isSnapshotCurrent()) {
-                return@synchronized ExportOutcome(applied = false)
-            }
-
-            val receipt = RootUtils.applyConfigBundle(bundle).getOrElse { error ->
-                throw ExportFailure(error.message ?: "提交配置失败", retryable = true)
-            }.trim()
-            if (!receipt.startsWith("OK|apply|")) {
-                throw ExportFailure(
-                    readableReceipt(receipt),
-                    retryable = receipt.contains("lock_timeout") || receipt.contains("write_failed"),
-                )
-            }
-            AppPreferences.saveManualProtect(context, manualProtect)
             ExportOutcome(
                 applied = true,
-                taskCount = taskCount,
-                placeCount = exportedPlaceIds.size,
+                taskCount = desired.tasksRaw.count { it == '\n' },
+                placeCount = places.size,
             )
         }
     }
@@ -410,10 +457,10 @@ object ModuleConfigExporter {
         return "$kind:$encoded\n"
     }
 
-    private fun unionBssids(place: PlaceUiModel, modulePlaces: List<ModulePlace>): List<String> {
-        // 只按 SSID 合并：地点改了 SSID 后，模块侧旧 BSSID 不应再被带回
+    internal fun unionBssids(id: String, place: PlaceUiModel, modulePlaces: List<ModulePlace>): List<String> {
+        // 相同 SSID 可能属于不同地点。只合并同一地点、同一网络的历史观测。
         val fromModule = modulePlaces
-            .filter { it.ssid.isNotBlank() && it.ssid == place.ssid }
+            .filter { it.id == id && it.ssid == place.ssid }
             .flatMap { it.bssids }
         return (place.bssids + fromModule)
             .map { it.trim() }
@@ -421,7 +468,7 @@ object ModuleConfigExporter {
             .distinctBy { it.lowercase() }
     }
 
-    private data class ModulePlace(
+    internal data class ModulePlace(
         val id: String,
         val ssid: String,
         val bssids: List<String>,
@@ -437,7 +484,7 @@ object ModuleConfigExporter {
             if (id.isBlank()) return@mapNotNull null
             ModulePlace(
                 id = id,
-                ssid = decodeSsid(parts[2]),
+                ssid = decodeField(parts[2]),
                 bssids = parseBssids(parts[3]),
             )
         }.toList()
@@ -456,7 +503,19 @@ object ModuleConfigExporter {
         return ModuleSettings(manualProtect)
     }
 
+    // su 的非零退出会把同一条 ERR 回执放进异常消息，和正常输出共用分类。
+    internal fun applyFailure(receipt: String): ExportFailure {
+        val code = receipt.removePrefix("ERR|").substringBefore('|')
+        val retryable = !receipt.startsWith("ERR|") || code in setOf(
+            "config_changed", "lock_timeout", "read_failed", "write_failed",
+        )
+        return ExportFailure(readableReceipt(receipt), retryable)
+    }
+
     private fun readableReceipt(receipt: String): String = when {
+        receipt == "ERR|config_changed" -> "模块配置版本已变化，请核对后重试"
+        receipt == "ERR|read_failed" -> "模块读取配置失败，请稍后重试"
+        receipt == "ERR|lock_unavailable" -> "模块配置锁不可用，请检查模块环境"
         receipt.isBlank() -> "模块未返回结果"
         receipt.startsWith("ERR|config_invalid|tasks") -> "模块拒绝了任务配置（字段或数量不合法）"
         receipt.startsWith("ERR|config_invalid|places") -> "模块拒绝了地点配置（字段或 BSSID 不合法）"
@@ -484,7 +543,7 @@ object ModuleConfigExporter {
         .replace("\n", "%0A")
 
     /** 解码顺序必须与模块一致：先 %0A/%0D/%7C，最后 %25。 */
-    internal fun decodeSsid(value: String): String = value
+    internal fun decodeField(value: String): String = value
         .replace("%0A", "\n")
         .replace("%0D", "\r")
         .replace("%7C", "|")
@@ -526,27 +585,68 @@ object ModuleConfigExporter {
     }
 
     fun readHistory(maxLines: Int = 300): Result<String> =
-        RootUtils.readRootFileWithRotation("$DATA_DIR/task_history.log", maxLines)
+        readNewestDaily("task_history", "$DATA_DIR/task_history.log", maxLines)
 
     fun readEvents(maxLines: Int = 300): Result<String> =
-        RootUtils.readRootFileWithRotation("$DATA_DIR/wifi_events.log", maxLines)
+        readNewestDaily("wifi_events", "$DATA_DIR/wifi_events.log", maxLines)
+
+    /**
+     * 优先读最新的按天日志（task_history-YYYY-MM-DD.log），没有按天文件时回落到旧格式。
+     * 旧格式按 `.log.1` → `.log` 顺序合并后取末尾，和 App 日志页的兼容读取一致。
+     * 模块切到按天写入后，调试命令仍能读到当天记录。
+     */
+    private fun readNewestDaily(base: String, legacyPath: String, maxLines: Int): Result<String> {
+        val lines = maxLines.coerceIn(1, 5000)
+        return RootUtils.runRootCommand(
+            command = "last=; for f in $DATA_DIR/$base-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].log; " +
+                "do [ -e \"\$f\" ] && last=\"\$f\"; done; " +
+                "if [ -n \"\$last\" ]; then tail -n $lines \"\$last\"; " +
+                "else for f in '$legacyPath.1' '$legacyPath'; do [ -e \"\$f\" ] && cat \"\$f\"; done " +
+                "| tail -n $lines; fi; true",
+            timeoutSeconds = 8,
+        )
+    }
 
     fun readRuntimeState(): Result<String> = RootUtils.runRootCommand(
-        command = "if [ -f $DATA_DIR/runtime_state ]; then cat $DATA_DIR/runtime_state; fi; " +
-            "if [ -f $DATA_DIR/.last_manual_ts ]; then " +
-            "echo \"last_manual_ts=\$(cat $DATA_DIR/.last_manual_ts 2>/dev/null)\"; fi; true",
+        command = "if [ -e $DATA_DIR/runtime_state ]; then cat $DATA_DIR/runtime_state || exit 1; fi; " +
+            "if [ -e $DATA_DIR/.last_manual_ts ]; then " +
+            "ts=\$(cat $DATA_DIR/.last_manual_ts) || exit 1; echo \"last_manual_ts=\$ts\"; fi",
         timeoutSeconds = 6,
     )
 
-    fun isListenerRunning(): Result<Boolean> = RootUtils.runRootCommand(
-        command = "if [ -f $MODULE_DIR/wifi_events.pid ]; then " +
-            "pid=\$(cat $MODULE_DIR/wifi_events.pid 2>/dev/null | tr -cd '0-9'); " +
-            "if [ -n \"\$pid\" ] && kill -0 \"\$pid\" 2>/dev/null; then " +
-            "if [ -r \"/proc/\$pid/cmdline\" ] && " +
-            "tr '\\000' ' ' < \"/proc/\$pid/cmdline\" 2>/dev/null | grep -q 'wifi_events\\.sh'; " +
+    enum class ListenerStatus { RUNNING, DISABLED, STOPPED, MODULE_MISSING, ROOT_UNAVAILABLE }
+
+    // 管理器禁用时监听进程会停泊，单靠 PID 存活不能判定正在监听。
+    internal const val LISTENER_STATUS_COMMAND =
+        "if [ ! -f $MODULE_DIR/module.prop ]; then echo missing; " +
+            "elif [ -f $MODULE_DIR/disable ] || [ -f $MODULE_DIR/remove ]; then echo disabled; " +
+            "elif [ -f $MODULE_DIR/wifi_events.disabled ]; then echo stopped; " +
+            "elif [ -f $MODULE_DIR/wifi_events.pid ]; then " +
+            "pid=\$(cat $MODULE_DIR/wifi_events.pid) || exit 1; " +
+            "case \"\$pid\" in ''|*[!0-9]*|0|1) echo stale; exit 0;; esac; " +
+            "if kill -0 \"\$pid\" 2>/dev/null; then " +
+            "[ -r \"/proc/\$pid/cmdline\" ] || exit 1; " +
+            "if tr '\\000' '\\n' < \"/proc/\$pid/cmdline\" | grep -Fqx '$MODULE_DIR/wifi_events.sh'; " +
             "then echo running; else echo stale; fi; " +
             "else echo stopped; fi; " +
-            "else echo stopped; fi",
-        timeoutSeconds = 6,
-    ).map { it.trim() == "running" }
+            "else echo stopped; fi"
+
+    fun readListenerStatus(): Result<ListenerStatus> = listenerStatus(
+        RootUtils.runRootCommand(LISTENER_STATUS_COMMAND, timeoutSeconds = 6),
+        RootUtils::isRootAvailable,
+    )
+
+    internal fun listenerStatus(result: Result<String>, hasRoot: () -> Boolean): Result<ListenerStatus> =
+        result.mapCatching {
+            when (it) {
+                "running" -> ListenerStatus.RUNNING
+                "disabled" -> ListenerStatus.DISABLED
+                "stale", "stopped" -> ListenerStatus.STOPPED
+                "missing" -> ListenerStatus.MODULE_MISSING
+                else -> error("无法识别监听状态")
+            }
+        }.recoverCatching { error ->
+            if (hasRoot()) throw error
+            ListenerStatus.ROOT_UNAVAILABLE
+        }
 }

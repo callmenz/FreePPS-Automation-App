@@ -1,14 +1,11 @@
 package me.freepps.tile.ui
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -26,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -70,11 +67,17 @@ import me.freepps.tile.ui.screen.TaskEditorScreen
 import me.freepps.tile.ui.screen.TasksScreen
 import me.freepps.tile.ui.theme.FreePPSTheme
 import me.freepps.tile.util.ModuleConfigExporter
+import me.freepps.tile.util.ModuleConfigSync
+import me.freepps.tile.util.NotificationAccess
 import me.freepps.tile.util.NotificationState
 import me.freepps.tile.util.PlaceMatcher
 import me.freepps.tile.util.PpsController
 import me.freepps.tile.util.PpsState
 import me.freepps.tile.util.RootUtils
+import me.freepps.tile.util.configSignature
+import me.freepps.tile.util.lengthPrefixed
+import me.freepps.tile.util.placesSignature
+import me.freepps.tile.util.tasksSignature
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -84,58 +87,13 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import me.freepps.tile.ui.component.AppDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 private data class DeletedTask(val task: TaskUiModel, val index: Int)
 
-/** 长度前缀签名：避免字段内容包含分隔符时产生碰撞。 */
-private fun lengthPrefixed(parts: List<String>): String = buildString {
-    parts.forEach { part ->
-        append(part.length).append(':').append(part)
-    }
-}
-
-private fun placesSignature(places: List<PlaceUiModel>): String =
-    lengthPrefixed(places.map { place ->
-        lengthPrefixed(
-            listOf(
-                place.id,
-                place.name,
-                place.ssid,
-                place.bssids.joinToString(","),
-                place.bssidCheck.toString(),
-            )
-        )
-    })
-
-private fun tasksSignature(tasks: List<TaskUiModel>): String =
-    lengthPrefixed(tasks.map { task ->
-        lengthPrefixed(
-            listOf(
-                task.id.toString(),
-                task.name,
-                task.enabled.toString(),
-                task.trigger.name,
-                task.days.sorted().joinToString(","),
-                task.time,
-                task.placeId.orEmpty(),
-                task.action.name,
-            )
-        )
-    })
-
-private fun configSignature(
-    places: List<PlaceUiModel>,
-    tasks: List<TaskUiModel>,
-    travelMode: Boolean,
-): String = lengthPrefixed(
-    listOf(placesSignature(places), tasksSignature(tasks), travelMode.toString())
-)
-
 @Composable
 fun FreePPSApp(
-    requestNotificationPermission: () -> Unit = {},
+    enableNotification: () -> Unit,
+    openNotificationSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     var themeMode by remember { mutableStateOf(AppPreferences.loadThemeMode(context)) }
@@ -143,7 +101,8 @@ fun FreePPSApp(
     FreePPSTheme(mode = themeMode) {
         var selectedTab by rememberSaveable { mutableIntStateOf(0) }
         var showAbout by remember { mutableStateOf(false) }
-        var showModuleLog by remember { mutableStateOf(false) }
+        var showModuleLog by rememberSaveable { mutableStateOf(false) }
+        var logRefreshKey by remember { mutableIntStateOf(0) }
         var editorVisible by remember { mutableStateOf(false) }
         var editingTask by remember { mutableStateOf<TaskUiModel?>(null) }
         var deletedTask by remember { mutableStateOf<DeletedTask?>(null) }
@@ -166,14 +125,9 @@ fun FreePPSApp(
         val placesLoad = remember { AppPreferences.loadPlaces(context, defaultPlaces) }
         val tasksLoad = remember { AppPreferences.loadTasks(context, defaultTasks) }
         val hadLocalConfig = remember { AppPreferences.hasLocalConfig(context) }
-        val bootstrapDone = remember { AppPreferences.isBootstrapDone(context) }
         val bootstrapPending = remember { AppPreferences.isBootstrapPending(context) }
-        // 已有本地配置的旧版本升级：保持“修改后导出”行为，不导入模块配置。
-        // 首次启动或首次启动期间用户先改过配置（pending）：读取模块配置并合并。
-        val shouldBootstrap = remember {
-            // 本地 places/tasks 键不存在时一律先读模块；已有本地数据且没有 pending 时保持旧行为
-            !hadLocalConfig || (!bootstrapDone && bootstrapPending)
-        }
+        // 已有本地配置的旧版本升级保持“修改后导出”。导入中断时继续合并待处理的修改。
+        val shouldBootstrap = !hadLocalConfig || bootstrapPending
 
         val tasks = remember {
             mutableStateListOf<TaskUiModel>().apply { addAll(tasksLoad.items) }
@@ -182,7 +136,7 @@ fun FreePPSApp(
             mutableStateListOf<PlaceUiModel>().apply { addAll(placesLoad.items) }
         }
         var travelMode by remember { mutableStateOf(AppPreferences.loadTravelMode(context)) }
-        var travelModeTouched by remember { mutableStateOf(false) }
+        var pendingTravelMode by remember { mutableStateOf(AppPreferences.loadPendingTravelMode(context)) }
 
         // root 检查 + 模块配置导入完成前禁止导出，避免用空配置覆盖模块
         var configReady by remember { mutableStateOf(false) }
@@ -193,10 +147,6 @@ fun FreePPSApp(
             mutableStateOf(hadLocalConfig && !tasksLoad.corrupted)
         }
         var userTouchedConfig by remember { mutableStateOf(false) }
-        var lastExportedKey by remember { mutableStateOf(AppPreferences.loadLastExportedKey(context)) }
-
-        val latestExportKeyRef = remember { AtomicReference<String?>(null) }
-        val exportGeneration = remember { AtomicInteger(0) }
 
         // 签名只在列表内容真变化时重算，避免无关重组反复拼字符串
         val placesKey by remember { derivedStateOf { placesSignature(places) } }
@@ -206,7 +156,6 @@ fun FreePPSApp(
         val exportReady = configReady &&
             (!placesLoad.corrupted || placesPersistenceEnabled) &&
             (!tasksLoad.corrupted || tasksPersistenceEnabled)
-        SideEffect { latestExportKeyRef.set(exportKey) }
 
         fun markConfigTouched() {
             userTouchedConfig = true
@@ -236,9 +185,8 @@ fun FreePPSApp(
         // 已有本地配置：不导入模块配置，只建立导出基线，避免启动时把本地数据当成“新修改”
         LaunchedEffect(Unit) {
             if (shouldBootstrap) return@LaunchedEffect
-            if (lastExportedKey == null) {
+            if (AppPreferences.loadLastExportedKey(context) == null) {
                 val baseline = configSignature(places.toList(), tasks.toList(), travelMode)
-                lastExportedKey = baseline
                 AppPreferences.saveLastExportedKey(context, baseline)
             }
             AppPreferences.markBootstrapDone(context)
@@ -257,11 +205,10 @@ fun FreePPSApp(
         }
 
         var rootAvailable by remember { mutableStateOf<Boolean?>(null) }
-        var notificationGranted by remember { mutableStateOf(false) }
+        var notificationAccess by remember { mutableStateOf(NotificationState.access(context)) }
         var notificationEnabled by remember {
             mutableStateOf(AppPreferences.loadNotificationEnabled(context))
         }
-        var notificationMessage by remember { mutableStateOf<String?>(null) }
         var permissionCheckKey by remember { mutableIntStateOf(0) }
         var showRootDialog by remember { mutableStateOf(false) }
 
@@ -277,84 +224,43 @@ fun FreePPSApp(
         // 首次启动/清数据：读取模块配置并导入，失败则保持 configReady=false，下次 resume 重试
         LaunchedEffect(permissionCheckKey) {
             if (!shouldBootstrap || configReady) return@LaunchedEffect
-            val result = withContext(Dispatchers.IO) { ModuleConfigExporter.readModuleSnapshot() }
-            result.onSuccess { snapshot ->
-                // 并发/取消重试时，前一次导入已完成就不再覆盖当前状态
-                if (configReady) return@onSuccess
-                val imported = ModuleConfigExporter.importSnapshot(snapshot)
-                if (userTouchedConfig || hadLocalConfig) {
-                    // 已有本地配置或用户在读取完成前已修改：保留本地数据，与模块配置按 id 合并
-                    val localPlaces = places.toList()
-                    val localTasks = tasks.toList()
-                    val mergedPlaces = imported.places + localPlaces.filter { local ->
-                        imported.places.none {
-                            ModuleConfigExporter.sanitizeId(it.id) ==
-                                ModuleConfigExporter.sanitizeId(local.id)
-                        }
-                    }
-                    val mergedTasks = imported.tasks + localTasks.filter { local ->
-                        imported.tasks.none { it.id == local.id }
-                    }
-                    val baseline = configSignature(
-                        imported.places,
-                        imported.tasks,
-                        imported.travelMode ?: travelMode,
-                    )
-                    places.clear()
-                    places.addAll(mergedPlaces)
-                    tasks.clear()
-                    tasks.addAll(mergedTasks)
-                    if (!travelModeTouched) {
-                        imported.travelMode?.let {
-                            travelMode = it
-                            AppPreferences.saveTravelMode(context, it)
-                        }
-                    }
-                    imported.manualProtect?.let { AppPreferences.saveManualProtect(context, it) }
-                    placesPersistenceEnabled = true
-                    tasksPersistenceEnabled = true
-                    AppPreferences.savePlaces(context, mergedPlaces)
-                    AppPreferences.saveTasks(context, mergedTasks)
-                    lastExportedKey = baseline
-                    AppPreferences.saveLastExportedKey(context, baseline)
-                    AppPreferences.markBootstrapDone(context)
-                    configReady = true
-                    Toast.makeText(
-                        context,
-                        "已合并本地修改与模块配置，正在同步",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
-                    places.clear()
-                    places.addAll(imported.places)
-                    tasks.clear()
-                    tasks.addAll(imported.tasks)
-                    imported.travelMode?.let {
-                        travelMode = it
-                        AppPreferences.saveTravelMode(context, it)
-                    }
-                    imported.manualProtect?.let { AppPreferences.saveManualProtect(context, it) }
-                    placesPersistenceEnabled = true
-                    tasksPersistenceEnabled = true
-                    AppPreferences.savePlaces(context, imported.places)
-                    AppPreferences.saveTasks(context, imported.tasks)
-                    val baseline = configSignature(
-                        imported.places,
-                        imported.tasks,
-                        imported.travelMode ?: travelMode,
-                    )
-                    lastExportedKey = baseline
-                    AppPreferences.saveLastExportedKey(context, baseline)
-                    AppPreferences.markBootstrapDone(context)
-                    configReady = true
-                    if (imported.warnings.isNotEmpty()) {
-                        Toast.makeText(
-                            context,
-                            "已导入模块配置；${imported.warnings.size} 条无效记录已跳过",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
+            val result = withContext(Dispatchers.IO) {
+                ModuleConfigExporter.readModuleSnapshot().mapCatching { snapshot ->
+                    ModuleConfigExporter.importSnapshot(snapshot) to snapshot.syncStamp
                 }
+            }
+            result.onSuccess { (imported, moduleBase) ->
+                if (configReady) return@onSuccess
+                val mergeLocal = userTouchedConfig || hadLocalConfig || pendingTravelMode != null
+                val placeIds = imported.places.mapTo(mutableSetOf()) { ModuleConfigExporter.sanitizeId(it.id) }
+                val taskIds = imported.tasks.mapTo(mutableSetOf()) { it.id }
+                val mergedPlaces = imported.places + places.filter { local ->
+                    mergeLocal && ModuleConfigExporter.sanitizeId(local.id) !in placeIds
+                }
+                val mergedTasks = imported.tasks + tasks.filter { mergeLocal && it.id !in taskIds }
+                // 用模块原值作基线，不能把用户在导入前的选择误记为已同步。
+                val baseline = configSignature(imported.places, imported.tasks, imported.travelMode ?: false)
+                travelMode = ModuleConfigSync.bootstrapTravelMode(imported.travelMode, pendingTravelMode)
+                places.clear()
+                places.addAll(mergedPlaces)
+                tasks.clear()
+                tasks.addAll(mergedTasks)
+                placesPersistenceEnabled = true
+                tasksPersistenceEnabled = true
+                imported.manualProtect?.let { AppPreferences.saveManualProtect(context, it) }
+                AppPreferences.saveTravelMode(context, travelMode)
+                AppPreferences.savePlaces(context, mergedPlaces)
+                AppPreferences.saveTasks(context, mergedTasks)
+                AppPreferences.saveLastExportedKey(context, baseline, moduleBase)
+                AppPreferences.markBootstrapDone(context)
+                pendingTravelMode = null
+                configReady = true
+                val message = when {
+                    imported.warnings.isNotEmpty() -> "已导入模块配置，${imported.warnings.size} 条记录需核对"
+                    mergeLocal -> "已合并本地修改与模块配置，正在同步"
+                    else -> null
+                }
+                if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }.onFailure { error ->
                 // 不自动导出空配置；保留本地修改，下次 resume 或授权后重试读取
                 Toast.makeText(
@@ -365,48 +271,14 @@ fun FreePPSApp(
             }
         }
 
-        // 配置变更后导出给模块（地点 / 任务 / 出差模式）；Root 授权后重试一次
-        LaunchedEffect(placesKey, tasksKey, travelMode, rootAvailable, exportReady) {
-            if (!exportReady) return@LaunchedEffect
-            // root 检查未完成或不可用时禁止导出
-            if (rootAvailable != true) return@LaunchedEffect
-            if (exportKey == lastExportedKey) return@LaunchedEffect
-            // 连续编辑时合并为一次写入
-            delay(400)
-            val key = exportKey
-            val generation = exportGeneration.incrementAndGet()
-            val placeSnapshot = places.toList()
-            val taskSnapshot = tasks.toList()
-            val travelSnapshot = travelMode
-            var applied = false
-            var errorMessage: String? = null
-
-            for (attempt in 0 until 3) {
-                val result = withContext(Dispatchers.IO) {
-                    ModuleConfigExporter.export(
-                        context = context,
-                        places = placeSnapshot,
-                        tasks = taskSnapshot,
-                        travelMode = travelSnapshot,
-                        isSnapshotCurrent = { latestExportKeyRef.get() == key },
-                    )
-                }
-                if (result.isSuccess) {
-                    applied = result.getOrThrow().applied
-                    errorMessage = null
-                    break
-                }
-                val failure = result.exceptionOrNull()
-                errorMessage = failure?.message ?: "未知错误"
-                val retryable = (failure as? ModuleConfigExporter.ExportFailure)?.retryable ?: true
-                if (!retryable || attempt == 2) break
-                delay(700)
-            }
-
-            if (applied && generation == exportGeneration.get()) {
-                lastExportedKey = key
-                AppPreferences.saveLastExportedKey(context, key)
-            } else if (errorMessage != null && generation == exportGeneration.get()) {
+        LaunchedEffect(exportKey, rootAvailable, exportReady, permissionCheckKey) {
+            val config = if (exportReady && rootAvailable == true) {
+                ModuleConfigSync.Config(exportKey, places.toList(), tasks.toList(), travelMode)
+            } else null
+            ModuleConfigSync.submit(context, config)
+        }
+        LaunchedEffect(Unit) {
+            ModuleConfigSync.errors.collect { errorMessage ->
                 // 模块未安装时首页已有提示，不再重复弹窗
                 if (!errorMessage.contains("No such file") && !errorMessage.contains("not found")) {
                     Toast.makeText(
@@ -448,10 +320,8 @@ fun FreePPSApp(
         }
 
         LaunchedEffect(permissionCheckKey) {
-            notificationGranted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
+            notificationAccess = NotificationState.access(context)
+            notificationEnabled = NotificationState.isEnabled(context)
             val hasRoot = withContext(Dispatchers.IO) { RootUtils.isRootAvailable() }
             rootAvailable = hasRoot
             val tileState = context.getSharedPreferences("tile_prefs", Context.MODE_PRIVATE)
@@ -461,8 +331,6 @@ fun FreePPSApp(
             }
             lastTileState = tileState
             ppsState = PpsController.read()
-            // resume 只读偏好，避免通知开关在关闭后被旧参数重新打开
-            notificationEnabled = AppPreferences.loadNotificationEnabled(context)
             showRootDialog = false
         }
 
@@ -495,8 +363,8 @@ fun FreePPSApp(
             }
             val prefsReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    notificationEnabled = AppPreferences.loadNotificationEnabled(context)
-                    if (notificationEnabled) notificationMessage = null
+                    notificationAccess = NotificationState.access(context)
+                    notificationEnabled = NotificationState.isEnabled(context)
                 }
             }
             ContextCompat.registerReceiver(
@@ -515,30 +383,6 @@ fun FreePPSApp(
                 context.unregisterReceiver(stateReceiver)
                 context.unregisterReceiver(prefsReceiver)
             }
-        }
-
-        fun toggleNotification(enabled: Boolean) {
-            if (enabled) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationMessage = "开启通知需要授予通知权限"
-                    requestNotificationPermission()
-                    return
-                }
-                notificationEnabled = true
-                notificationMessage = null
-                context.startService(NotificationState.enabledIntent(context))
-            } else {
-                notificationEnabled = false
-                notificationMessage = null
-                context.startService(NotificationState.disabledIntent(context))
-            }
-            AppPreferences.saveNotificationEnabled(context, enabled)
-            NotificationState.broadcastPreferencesChanged(context)
         }
 
         fun refreshWifiInfo() {
@@ -679,21 +523,36 @@ fun FreePPSApp(
         }
         val settingThemeChange = remember {
             { mode: ThemeMode ->
-                themeMode = mode
-                AppPreferences.saveThemeMode(context, mode)
+                if (selectedTab == 3 && !editorVisible && !showAbout && !showModuleLog) {
+                    themeMode = mode
+                    AppPreferences.saveThemeMode(context, mode)
+                }
             }
         }
         val settingTravelChange = remember {
             { enabled: Boolean ->
-                markConfigTouched()
-                travelModeTouched = true
+                val pendingImport = shouldBootstrap && !configReady
+                if (pendingImport) pendingTravelMode = enabled
                 travelMode = enabled
-                AppPreferences.saveTravelMode(context, enabled)
+                AppPreferences.saveTravelMode(context, enabled, pendingImport)
             }
         }
-        val settingNotificationChange = remember { { enabled: Boolean -> toggleNotification(enabled) } }
+        val settingNotificationChange = remember(enableNotification) {
+            { enabled: Boolean ->
+                if (enabled) enableNotification() else NotificationState.setEnabled(context, false)
+                notificationEnabled = NotificationState.isEnabled(context)
+            }
+        }
         val settingModuleLog = remember { { showModuleLog = true } }
         val settingAbout = remember { { showAbout = true } }
+        val taskOpenLogs = remember { { showModuleLog = true } }
+        // 关闭日志页后让任务页重新读取今天最近 2 条，删除/新增日志都能及时反映。
+        val closeModuleLog = remember {
+            {
+                showModuleLog = false
+                logRefreshKey += 1
+            }
+        }
         val topBarAddTask = remember {
             {
                 editingTask = null
@@ -704,7 +563,7 @@ fun FreePPSApp(
         BackHandler(enabled = editorVisible || showAbout || showModuleLog || selectedTab != 0) {
             when {
                 editorVisible -> editorVisible = false
-                showModuleLog -> showModuleLog = false
+                showModuleLog -> closeModuleLog()
                 showAbout -> showAbout = false
                 selectedTab != 0 -> selectedTab = 0
             }
@@ -758,7 +617,8 @@ fun FreePPSApp(
                             ppsBusy = ppsBusy,
                             ppsError = ppsError,
                             rootAvailable = rootAvailable,
-                            notificationGranted = notificationGranted,
+                            notificationGranted = notificationAccess == NotificationAccess.ALLOWED ||
+                                notificationAccess == NotificationAccess.CHANNEL_BLOCKED,
                             onTogglePps = homeTogglePps,
                             onRefresh = homeRefresh,
                         )
@@ -772,6 +632,8 @@ fun FreePPSApp(
                             onDelete = taskDelete,
                             onEdit = taskEdit,
                             onAdd = taskAdd,
+                            onOpenLogs = taskOpenLogs,
+                            refreshKey = permissionCheckKey + logRefreshKey,
                         )
                     }
 
@@ -795,9 +657,9 @@ fun FreePPSApp(
                             travelMode = travelMode,
                             onTravelModeChange = settingTravelChange,
                             notificationEnabled = notificationEnabled,
-                            notificationGranted = notificationGranted,
-                            notificationMessage = notificationMessage,
+                            notificationAccess = notificationAccess,
                             onNotificationEnabledChange = settingNotificationChange,
+                            onOpenNotificationSettings = openNotificationSettings,
                             onModuleLog = settingModuleLog,
                             onAbout = settingAbout,
                         )
@@ -812,7 +674,7 @@ fun FreePPSApp(
                                 val insertIndex = deleted.index.coerceIn(0, tasks.size)
                                 tasks.add(
                                     insertIndex,
-                                    deleted.task.copy(id = System.nanoTime()),
+                                    deleted.task,
                                 )
                                 deletedTask = null
                             },
@@ -825,8 +687,11 @@ fun FreePPSApp(
                 }
             }
 
+            // 让全屏子页的空白处也参与触摸命中，避免点击落到下方的标签页。
+            val overlayInput = Modifier.pointerInput(Unit) {}
             AnimatedVisibility(
                 visible = editorVisible,
+                modifier = overlayInput,
                 enter = slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(280)) +
                     fadeIn(animationSpec = tween(280)),
                 exit = slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(280)) +
@@ -858,6 +723,7 @@ fun FreePPSApp(
 
             AnimatedVisibility(
                 visible = showAbout,
+                modifier = overlayInput,
                 enter = slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(280)) +
                     fadeIn(animationSpec = tween(280)),
                 exit = slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(280)) +
@@ -874,6 +740,7 @@ fun FreePPSApp(
 
             AnimatedVisibility(
                 visible = showModuleLog,
+                modifier = overlayInput,
                 enter = slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(280)) +
                     fadeIn(animationSpec = tween(280)),
                 exit = slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(280)) +
@@ -884,7 +751,7 @@ fun FreePPSApp(
                         .fillMaxSize()
                         .background(MiuixTheme.colorScheme.surface),
                 ) {
-                    ModuleLogScreen(onBack = { showModuleLog = false })
+                    ModuleLogScreen(resumeKey = permissionCheckKey, onBack = closeModuleLog)
                 }
             }
         }
@@ -938,7 +805,7 @@ private fun AppTopBar(
 /**
  * tab 常驻页容器：组合一次后保持存活，切换只改 alpha 与输入/语义可见性，
  * 避免换页整屏重组合+重录绘制列表（真机实测 debug 包约 150ms/次）。
- * 隐藏页消费全部指针事件并清空语义，保证触摸与无障碍只落在当前页。
+ * 隐藏页在子控件之前消费指针事件，并清空语义。
  */
 @Composable
 private fun TabPane(
@@ -961,7 +828,7 @@ private fun TabPane(
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
-                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                                 }
                             }
                         }

@@ -1,6 +1,7 @@
 package me.freepps.tile.util
 
 import me.freepps.tile.model.WifiConnectionInfo
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -88,12 +89,39 @@ object RootUtils {
      * bundle 每行为 kind:base64，由 control.sh apply-all 校验后原子替换。
      * 通过 stdin 写入，避免超过内核单个 argv 参数 128KB 的限制。
      */
-    fun applyConfigBundle(bundle: String): Result<String> =
+    fun applyConfigBundle(bundle: String, expectedVersion: Long? = null): Result<String> =
         runRootCommandWithInput(
-            command = "sh $CONTROL apply-all",
+            command = "sh $CONTROL apply-all" + (expectedVersion?.let { " $it" } ?: ""),
             input = bundle,
             timeoutSeconds = 30,
         )
+
+    fun readConfigSnapshot(): Result<String?> = snapshotReply(
+        runRootCommand(
+            command = "if [ -f $CONTROL ]; then sh $CONTROL snapshot; " +
+                "else echo 'ERR|module_missing'; exit 1; fi",
+            timeoutSeconds = 15,
+        ),
+    )
+
+    /** 只有已安装的旧模块明确不支持 snapshot 时才读旧文件。 */
+    internal fun snapshotReply(result: Result<String>): Result<String?> = result.recoverCatching { error ->
+        when (error.message) {
+            "ERR|unknown_command" -> null
+            "ERR|module_missing" -> error("未检测到 FreePPS 模块，请安装后刷新")
+            else -> throw error
+        }
+    }
+
+    internal fun testModuleTask(id: String): Result<String> {
+        if (id.isBlank() || id.length > 4096 || id.any { it == '\r' || it == '\n' || it == '|' }) {
+            return Result.failure(IllegalArgumentException("无效的任务 ID"))
+        }
+        return runRootCommandWithInput("sh $CONTROL task-run", "$id\n", timeoutSeconds = 10)
+    }
+
+    internal fun recheckModuleTasks(): Result<String> =
+        runRootCommand("sh $CONTROL task-recheck", timeoutSeconds = 10)
 
     /**
      * 通用：通过 root 读取文件末尾内容。文件不存在时返回空内容而不是失败。
@@ -109,19 +137,21 @@ object RootUtils {
         )
     }
 
-    /**
-     * 读取文本文件及其轮转文件（path.1）。只用于日志展示。
-     */
+    /** 按时间顺序返回两代日志合计的最后 maxLines 行，保留字段首尾空格。 */
     fun readRootFileWithRotation(path: String, maxLines: Int = 500): Result<String> {
         val lines = maxLines.coerceIn(1, 5000)
         if (path.contains('\'')) {
             return Result.failure(IllegalArgumentException("路径包含非法字符"))
         }
-        return runRootCommand(
-            command = "if [ -f '$path.1' ]; then tail -n $lines '$path.1'; fi; " +
-                "if [ -f '$path' ]; then tail -n $lines '$path'; fi; true",
-            timeoutSeconds = 8,
-        )
+        return runCatching {
+            val output = executeRootCommand(
+                command = "for file in '$path.1' '$path'; do " +
+                    "if [ -e \"\$file\" ]; then tail -n $lines \"\$file\" || exit 1; fi; done",
+                input = null,
+                timeoutSeconds = 8,
+            )
+            output.trimEnd('\r', '\n').lines().takeLast(lines).joinToString("\n")
+        }
     }
 
     /**
@@ -133,7 +163,9 @@ object RootUtils {
             return Result.failure(IllegalArgumentException("路径包含非法字符"))
         }
         return runRootCommand(
-            command = "if [ -f '$path' ]; then base64 '$path' 2>/dev/null; fi; true",
+            // 保留 base64 的失败退出码，只有确实缺少旧文件时才返回空内容。
+            command = "if [ -f '$path' ]; then base64 '$path'; " +
+                "elif [ -e '$path' ] || [ -L '$path' ]; then exit 1; fi",
             timeoutSeconds = 10,
         ).mapCatching { encoded ->
             val clean = encoded.filterNot { it.isWhitespace() }
@@ -147,7 +179,7 @@ object RootUtils {
     }
 
     internal fun runRootCommand(command: String, timeoutSeconds: Long): Result<String> = runCatching {
-        executeRootCommand(command, input = null, timeoutSeconds = timeoutSeconds)
+        executeRootCommand(command, input = null, timeoutSeconds = timeoutSeconds).trim()
     }
 
     internal fun runRootCommandWithInput(
@@ -155,7 +187,7 @@ object RootUtils {
         input: String,
         timeoutSeconds: Long,
     ): Result<String> = runCatching {
-        executeRootCommand(command, input, timeoutSeconds)
+        executeRootCommand(command, input, timeoutSeconds).trim()
     }
 
     private fun executeRootCommand(command: String, input: String?, timeoutSeconds: Long): String {
@@ -164,14 +196,10 @@ object RootUtils {
             .start()
 
         // 并发读取输出，避免日志较大时管道写满导致 waitFor 超时
-        val outputBuffer = StringBuilder()
-        val reader = thread(isDaemon = true, name = "root-command-reader") {
-            runCatching {
-                process.inputStream.bufferedReader().use { stream ->
-                    outputBuffer.append(stream.readText())
-                }
-            }
+        val readOutput = FutureTask {
+            process.inputStream.bufferedReader().use { it.readText() }
         }
+        val reader = thread(isDaemon = true, name = "root-command-reader", block = readOutput::run)
         val writer = input?.let { payload ->
             thread(isDaemon = true, name = "root-command-writer") {
                 runCatching {
@@ -199,10 +227,10 @@ object RootUtils {
             error("Root 命令输出读取超时")
         }
 
-        val output = outputBuffer.toString().trim()
+        val output = readOutput.get()
         val exitCode = process.exitValue()
         if (exitCode != 0) {
-            error(output.ifBlank { "Root 命令执行失败（退出码 $exitCode）" })
+            error(output.trim().ifBlank { "Root 命令执行失败（退出码 $exitCode）" })
         }
         return output
     }

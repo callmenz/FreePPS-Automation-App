@@ -1,0 +1,59 @@
+name: CI
+
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.9.3"
+          cache-disabled: true
+
+      - name: Install Android SDK platform 37.2
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+
+      - name: Run unit tests and assemble Debug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Verify the receiver permission in the merged Debug manifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          root = Path("app/build/intermediates")
+          manifests = list(root.glob("merged_manifest*/debug/**/AndroidManifest.xml"))
+          if not manifests:
+              raise SystemExit("Merged Debug manifest not found")
+
+          android = "{http://schemas.android.com/apk/res/android}"
+          receiver = "me.freepps.tile.DebugCommandReceiver"
+          for manifest in manifests:
+              permissions = [
+                  node.get(android + "permission")
+                  for node in ET.parse(manifest).findall("application/receiver")
+                  if node.get(android + "name") == receiver
+              ]
+              if permissions != ["android.permission.DUMP"]:
+                  raise SystemExit(f"{manifest}: expected one {receiver} protected by android.permission.DUMP, got {permissions}")
+          PY

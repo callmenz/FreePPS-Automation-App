@@ -20,8 +20,12 @@ object AppPreferences {
     private const val KEY_TRAVEL = "travel_mode"
     private const val KEY_NOTIFICATION_ENABLED = "notification_enabled"
     private const val KEY_LAST_EXPORTED = "last_exported_key"
+    private const val KEY_EXPORT_IN_FLIGHT = "config_export_in_flight"
+    private const val KEY_MODULE_BASE = "module_config_base"
+    private const val KEY_MODULE_ATTEMPT = "module_config_attempt"
     private const val KEY_BOOTSTRAP_DONE = "config_bootstrap_done"
     private const val KEY_BOOTSTRAP_PENDING = "config_bootstrap_pending"
+    private const val KEY_TRAVEL_PENDING = "config_travel_pending"
     private const val KEY_MANUAL_PROTECT = "manual_protect_seconds"
     private const val KEY_PLACES_BACKUP = "places_corrupt_backup"
     private const val KEY_TASKS_BACKUP = "tasks_corrupt_backup"
@@ -65,6 +69,7 @@ object AppPreferences {
             .edit()
             .putBoolean(KEY_BOOTSTRAP_DONE, true)
             .putBoolean(KEY_BOOTSTRAP_PENDING, false)
+            .remove(KEY_TRAVEL_PENDING)
             .apply()
     }
 
@@ -81,10 +86,44 @@ object AppPreferences {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .getString(KEY_LAST_EXPORTED, null)
 
-    fun saveLastExportedKey(context: Context, key: String) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit().putString(KEY_LAST_EXPORTED, key).apply()
+    fun saveLastExportedKey(context: Context, key: String, moduleBase: String? = null) {
+        val editor = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LAST_EXPORTED, key)
+        if (moduleBase != null) editor.putString(KEY_MODULE_BASE, moduleBase).remove(KEY_MODULE_ATTEMPT)
+        editor.apply()
     }
+
+    internal fun moduleBase(context: Context): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_MODULE_BASE, null)
+
+    internal fun moduleAttempt(context: Context): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_MODULE_ATTEMPT, null)
+
+    // 只在核对通过后推进基线。写入前持久化两端的内容签名，版本号可能因自动收集而跳变。
+    internal fun prepareModuleWrite(context: Context, base: String, target: String): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MODULE_BASE, base).putString(KEY_MODULE_ATTEMPT, target).commit()
+
+    internal fun rejectModuleWrite(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(KEY_MODULE_ATTEMPT).commit()
+    }
+
+    internal fun confirmModuleSnapshot(context: Context, target: String, manualProtect: Int): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MODULE_BASE, target).remove(KEY_MODULE_ATTEMPT)
+            .putInt(KEY_MANUAL_PROTECT, manualProtect.coerceIn(0, 86_400)).commit()
+
+    fun hasUnconfirmedExport(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EXPORT_IN_FLIGHT, false)
+
+    fun beginConfigExport(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_EXPORT_IN_FLIGHT, true).commit()
+
+    fun confirmConfigExport(context: Context, key: String): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LAST_EXPORTED, key).remove(KEY_EXPORT_IN_FLIGHT).commit()
 
     fun loadManualProtect(context: Context): Int =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -376,8 +415,17 @@ object AppPreferences {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .getBoolean(KEY_TRAVEL, false)
 
-    fun saveTravelMode(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_TRAVEL, enabled).apply()
+    fun loadPendingTravelMode(context: Context): Boolean? {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        return if (prefs.contains(KEY_TRAVEL_PENDING)) prefs.getBoolean(KEY_TRAVEL_PENDING, false) else null
+    }
+
+    fun saveTravelMode(context: Context, enabled: Boolean, pendingImport: Boolean = false) {
+        val editor = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_TRAVEL, enabled)
+        if (pendingImport) {
+            editor.putBoolean(KEY_BOOTSTRAP_PENDING, true).putBoolean(KEY_TRAVEL_PENDING, enabled)
+        }
+        editor.apply()
     }
 }
