@@ -166,12 +166,13 @@ fun ModuleLogScreen(resumeKey: Int, onBack: () -> Unit) {
     }
 
     val rows = remember(dayLogs, tab) {
-        val source = if (tab == LogTab.TASKS) {
-            dayLogs?.taskLines.orEmpty()
+        val isTask = tab == LogTab.TASKS
+        val raw = if (isTask) {
+            dayLogs?.taskLines.orEmpty().map { it.raw }
         } else {
-            dayLogs?.wifiLines.orEmpty()
+            dayLogs?.wifiLines.orEmpty().map { it.raw }
         }
-        source.asReversed().map { buildLogView(it.raw, isTask = tab == LogTab.TASKS) }
+        buildLogRows(raw, isTask)
     }
 
     // ---- 文本预测量（沿用：后台线程排版，卡片渲染只做 Canvas.drawText）----
@@ -420,7 +421,11 @@ fun ModuleLogScreen(resumeKey: Int, onBack: () -> Unit) {
                     }
                 }
                 Text(
-                    text = "固定保留最近 7 天 · 更早记录自动清理",
+                    text = buildString {
+                        append("固定保留最近 7 天 · 更早记录自动清理")
+                        val mergedSaved = rows.sumOf { it.mergedLines - 1 }
+                        if (mergedSaved > 0) append(" · 已合并 $mergedSaved 条漫游")
+                    },
                     fontSize = 10.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -945,6 +950,8 @@ internal data class LogView(
     val title: String,
     val detail: String,
     val accent: Color,
+    /** 这张卡片合并了多少条原始日志；1 表示未合并。 */
+    val mergedLines: Int = 1,
 )
 
 /** 预测量完成的日志卡片：全部文字已排版，渲染只做 drawText。 */
@@ -959,8 +966,121 @@ private data class MeasuredLog(
     val heightPx: Float,
 )
 
+/**
+ * 日志页与任务页共用的行构建入口：输入按文件顺序（最旧在前）。
+ * WiFi 事件会在这里把连续漫游合并，避免页面与测试各走一套解析。
+ */
+internal fun buildLogRows(lines: List<String>, isTask: Boolean): List<LogView> =
+    if (isTask) {
+        lines.asReversed().map { buildLogView(it, isTask = true) }
+    } else {
+        mergeWifiRoaming(lines.asReversed())
+    }
+
 internal fun parseLogLines(text: String, isTask: Boolean): List<LogView> =
-    text.lines().filter { it.isNotBlank() }.asReversed().map { buildLogView(it, isTask) }
+    buildLogRows(text.lines().filter { it.isNotBlank() }, isTask)
+
+/** WiFi 日志的字段；用于识别可以合并的连续漫游。 */
+private data class WifiRow(
+    val raw: String,
+    val time: String,
+    val event: String,
+    val ssid: String,
+    val bssid: String,
+    val place: String,
+    val actions: String,
+)
+
+private fun parseWifiRow(line: String): WifiRow? {
+    val f = line.split('|')
+    if (f.size != 6) return null
+    return WifiRow(
+        raw = line,
+        time = LogPaths.formatClock(line) ?: f[0],
+        event = f[1],
+        ssid = ModuleConfigExporter.decodeField(f[2]),
+        bssid = f[3],
+        place = f[4],
+        actions = ModuleConfigExporter.decodeField(f[5]),
+    )
+}
+
+/**
+ * 连续漫游合并，输入输出都是「最新在前」。
+ *
+ * 合并条件（用户确认不限制时间间隔）：
+ * - 相邻两条都是 ROAM，中间不能夹 CONNECT / DISCONNECT 或无法解析的行
+ * - 同一 SSID、同一匹配地点
+ *
+ * 原始行全部保留在 [LogView.raw]，长按复制整组；条数统计仍按原始行计算。
+ */
+internal fun mergeWifiRoaming(lines: List<String>): List<LogView> {
+    val out = ArrayList<LogView>()
+    var group: MutableList<WifiRow>? = null
+    var groupSsid = ""
+    var groupPlace = ""
+
+    fun flush() {
+        val rows = group ?: return
+        group = null
+        out += buildRoamGroup(rows)
+    }
+
+    for (line in lines) {
+        val row = parseWifiRow(line)
+        if (row == null) {
+            flush()
+            out += buildLogView(line, isTask = false)
+            continue
+        }
+        val sameGroup = row.event == "ROAM" && group != null &&
+            groupSsid == row.ssid && groupPlace == row.place
+        if (sameGroup) {
+            group!!.add(row)
+            continue
+        }
+        flush()
+        if (row.event == "ROAM") {
+            group = mutableListOf(row)
+            groupSsid = row.ssid
+            groupPlace = row.place
+        } else {
+            out += buildLogView(line, isTask = false)
+        }
+    }
+    flush()
+    return out
+}
+
+private fun buildRoamGroup(rows: List<WifiRow>): LogView {
+    if (rows.size == 1) return buildLogView(rows.single().raw, isTask = false)
+    val chronological = rows.asReversed()
+    val first = chronological.first()
+    val last = chronological.last()
+    val bssids = chronological.map { it.bssid }.filter { it.isNotBlank() }.distinct()
+    val actions = chronological.map { it.actions }.filter { it.isNotBlank() }.distinct()
+    val detail = buildString {
+        if (first.place.isNotBlank()) append("地点 ${first.place}")
+        if (bssids.isNotEmpty()) {
+            if (isNotEmpty()) append(" · ")
+            append("BSSID ")
+            append(if (bssids.size == 1) bssids.first() else "${bssids.first()} → ${bssids.last()}")
+        }
+        if (actions.isNotEmpty()) {
+            if (isNotEmpty()) append(" · ")
+            append("动作 ${actions.joinToString("、")}")
+        }
+    }
+    return LogView(
+        raw = chronological.joinToString("\n") { it.raw },
+        time = if (first.time == last.time) first.time else "${first.time} – ${last.time}",
+        badge = "漫游 ×${chronological.size}",
+        title = first.ssid.ifBlank { "WiFi 事件" },
+        detail = detail.ifBlank { "漫游" },
+        accent = Color(0xFF1E88E5),
+        mergedLines = chronological.size,
+    )
+}
 
 /** 分块排版：每 8 条让出调度、每 64 条回调一批成品，保证入场即可见且 UI 不饿死。 */
 private suspend fun measureChunked(
@@ -1177,7 +1297,8 @@ private fun LogCard(m: MeasuredLog) {
                 onClick = {},
                 onLongClick = {
                     clipboard.setText(AnnotatedString(m.raw))
-                    Toast.makeText(context, "已复制该条日志", Toast.LENGTH_SHORT).show()
+                    val text = if (m.raw.contains('\n')) "已复制整组漫游日志" else "已复制该条日志"
+                    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
                 },
             ),
     ) {
