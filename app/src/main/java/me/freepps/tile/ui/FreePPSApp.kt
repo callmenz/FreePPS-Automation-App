@@ -751,7 +751,11 @@ fun FreePPSApp(
                         .fillMaxSize()
                         .background(MiuixTheme.colorScheme.surface),
                 ) {
-                    ModuleLogScreen(resumeKey = permissionCheckKey, onBack = closeModuleLog)
+                    ModuleLogScreen(
+                        resumeKey = permissionCheckKey,
+                        onBack = closeModuleLog,
+                        placeNames = places.associate { it.id to it.name },
+                    )
                 }
             }
         }

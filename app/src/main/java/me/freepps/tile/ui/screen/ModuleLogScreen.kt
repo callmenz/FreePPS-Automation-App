@@ -15,14 +15,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,7 +96,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private enum class LogTab { TASKS, EVENTS }
 
 @Composable
-fun ModuleLogScreen(resumeKey: Int, onBack: () -> Unit) {
+fun ModuleLogScreen(
+    resumeKey: Int,
+    onBack: () -> Unit,
+    placeNames: Map<String, String> = emptyMap(),
+) {
     val context = LocalContext.current
     val store = remember { ModuleLogStore() }
     val scope = rememberCoroutineScope()
@@ -165,15 +172,23 @@ fun ModuleLogScreen(resumeKey: Int, onBack: () -> Unit) {
         }
     }
 
+    val isTaskTab = tab == LogTab.TASKS
     val rows = remember(dayLogs, tab) {
-        val isTask = tab == LogTab.TASKS
-        val raw = if (isTask) {
-            dayLogs?.taskLines.orEmpty().map { it.raw }
+        if (tab == LogTab.TASKS) {
+            buildLogRows(dayLogs?.taskLines.orEmpty().map { it.raw }, isTask = true)
         } else {
-            dayLogs?.wifiLines.orEmpty().map { it.raw }
+            emptyList()
         }
-        buildLogRows(raw, isTask)
     }
+    // WiFi 事件按「连接 → 漫游 → 断开」聚合为会话卡片，展开后显示逐条事件。
+    val sessions = remember(dayLogs, tab, placeNames) {
+        if (tab == LogTab.EVENTS) {
+            buildWifiSessions(dayLogs?.wifiLines.orEmpty().map { it.raw }, placeNames)
+        } else {
+            emptyList()
+        }
+    }
+    var expandedSessions by remember(selectedDate, tab) { mutableStateOf(setOf<Int>()) }
 
     // ---- 文本预测量（沿用：后台线程排版，卡片渲染只做 Canvas.drawText）----
     val measurer = rememberTextMeasurer()
@@ -400,13 +415,18 @@ fun ModuleLogScreen(resumeKey: Int, onBack: () -> Unit) {
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         loading -> CenterHint("读取中…")
-                        rows.isEmpty() -> EmptyDayState(
+                        isTaskTab && rows.isEmpty() -> EmptyDayState(
                             date = selectedDate,
                             tab = tab,
                             readFailed = readFailed,
                         )
-                        measured.isEmpty() -> CenterHint("读取中…")
-                        else -> {
+                        !isTaskTab && sessions.isEmpty() -> EmptyDayState(
+                            date = selectedDate,
+                            tab = tab,
+                            readFailed = readFailed,
+                        )
+                        isTaskTab && measured.isEmpty() -> CenterHint("读取中…")
+                        isTaskTab -> {
                             val listState = rememberLazyListState()
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
@@ -418,13 +438,40 @@ fun ModuleLogScreen(resumeKey: Int, onBack: () -> Unit) {
                                 }
                             }
                         }
+                        else -> {
+                            val listState = rememberLazyListState()
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                state = listState,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                itemsIndexed(sessions, key = { i, _ -> i }) { i, s ->
+                                    WifiSessionCard(
+                                        session = s,
+                                        isToday = selectedDate == LocalDate.now(),
+                                        expanded = i in expandedSessions,
+                                        onToggle = {
+                                            expandedSessions = if (i in expandedSessions) {
+                                                expandedSessions - i
+                                            } else {
+                                                expandedSessions + i
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 Text(
                     text = buildString {
                         append("固定保留最近 7 天 · 更早记录自动清理")
-                        val mergedSaved = rows.sumOf { it.mergedLines - 1 }
-                        if (mergedSaved > 0) append(" · 已合并 $mergedSaved 条漫游")
+                        if (!isTaskTab && sessions.isNotEmpty()) {
+                            val rawCount = dayLogs?.wifiLines.orEmpty().size
+                            if (rawCount > sessions.size) {
+                                append(" · 共 $rawCount 条事件，聚合为 ${sessions.size} 项")
+                            }
+                        }
                     },
                     fontSize = 10.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -950,8 +997,6 @@ internal data class LogView(
     val title: String,
     val detail: String,
     val accent: Color,
-    /** 这张卡片合并了多少条原始日志；1 表示未合并。 */
-    val mergedLines: Int = 1,
 )
 
 /** 预测量完成的日志卡片：全部文字已排版，渲染只做 drawText。 */
@@ -966,22 +1011,15 @@ private data class MeasuredLog(
     val heightPx: Float,
 )
 
-/**
- * 日志页与任务页共用的行构建入口：输入按文件顺序（最旧在前）。
- * WiFi 事件会在这里把连续漫游合并，避免页面与测试各走一套解析。
- */
+/** 执行历史逐条展示；输入按文件顺序（最旧在前）。 */
 internal fun buildLogRows(lines: List<String>, isTask: Boolean): List<LogView> =
-    if (isTask) {
-        lines.asReversed().map { buildLogView(it, isTask = true) }
-    } else {
-        mergeWifiRoaming(lines.asReversed())
-    }
+    lines.asReversed().map { buildLogView(it, isTask) }
 
 internal fun parseLogLines(text: String, isTask: Boolean): List<LogView> =
     buildLogRows(text.lines().filter { it.isNotBlank() }, isTask)
 
-/** WiFi 日志的字段；用于识别可以合并的连续漫游。 */
-private data class WifiRow(
+/** WiFi 日志的字段。 */
+internal data class WifiRow(
     val raw: String,
     val time: String,
     val event: String,
@@ -1006,80 +1044,165 @@ private fun parseWifiRow(line: String): WifiRow? {
 }
 
 /**
- * 连续漫游合并，输入输出都是「最新在前」。
- *
- * 合并条件（用户确认不限制时间间隔）：
- * - 相邻两条都是 ROAM，中间不能夹 CONNECT / DISCONNECT 或无法解析的行
- * - 同一 SSID、同一匹配地点
- *
- * 原始行全部保留在 [LogView.raw]，长按复制整组；条数统计仍按原始行计算。
+ * 一次连接会话：CONNECT → 若干 ROAM → DISCONNECT（可能未断开或缺少 CONNECT）。
+ * [events] 按时间升序保存原始事件，[orphan] 表示没有配对连接的单独断开。
  */
-internal fun mergeWifiRoaming(lines: List<String>): List<LogView> {
-    val out = ArrayList<LogView>()
-    var group: MutableList<WifiRow>? = null
-    var groupSsid = ""
-    var groupPlace = ""
+internal data class WifiSession(
+    val ssid: String,
+    val place: String,
+    val placeLabel: String,
+    val events: List<WifiRow>,
+    val closed: Boolean,
+    val startedWithConnect: Boolean,
+    val orphan: Boolean,
+)
 
-    fun flush() {
-        val rows = group ?: return
-        group = null
-        out += buildRoamGroup(rows)
+/**
+ * 按会话聚合 WiFi 事件。输入按文件顺序（最旧在前），返回最新会话在前。
+ * - CONNECT 开始新会话（若上一个会话未断开，则隐式结束它）
+ * - ROAM 追加到当前会话；没有当前会话时开启一个「隐式会话」
+ * - DISCONNECT 结束当前会话；没有当前会话时单独成卡（未配对断开）
+ * - 无法解析的行忽略
+ */
+internal fun buildWifiSessions(
+    lines: List<String>,
+    placeNames: Map<String, String> = emptyMap(),
+): List<WifiSession> {
+    val sessions = ArrayList<WifiSession>()
+    var current: MutableList<WifiRow>? = null
+    var startedWithConnect = false
+
+    fun emit(events: List<WifiRow>, closed: Boolean, withConnect: Boolean) {
+        val first = events.first()
+        sessions += WifiSession(
+            ssid = first.ssid,
+            place = first.place,
+            placeLabel = placeNames[first.place].orEmpty(),
+            events = events,
+            closed = closed,
+            startedWithConnect = withConnect,
+            orphan = !withConnect && closed && events.size == 1 && first.event != "ROAM",
+        )
+    }
+
+    fun flush(closed: Boolean) {
+        val events = current ?: return
+        current = null
+        emit(events.toList(), closed, startedWithConnect)
     }
 
     for (line in lines) {
-        val row = parseWifiRow(line)
-        if (row == null) {
-            flush()
-            out += buildLogView(line, isTask = false)
-            continue
-        }
-        val sameGroup = row.event == "ROAM" && group != null &&
-            groupSsid == row.ssid && groupPlace == row.place
-        if (sameGroup) {
-            group!!.add(row)
-            continue
-        }
-        flush()
-        if (row.event == "ROAM") {
-            group = mutableListOf(row)
-            groupSsid = row.ssid
-            groupPlace = row.place
-        } else {
-            out += buildLogView(line, isTask = false)
+        val row = parseWifiRow(line) ?: continue
+        when (row.event) {
+            "CONNECT" -> {
+                flush(closed = false)
+                current = mutableListOf(row)
+                startedWithConnect = true
+            }
+            "ROAM" -> {
+                val open = current
+                if (open == null) {
+                    current = mutableListOf(row)
+                    startedWithConnect = false
+                } else {
+                    open.add(row)
+                }
+            }
+            "DISCONNECT" -> {
+                val open = current
+                if (open == null) {
+                    emit(listOf(row), closed = true, withConnect = false)
+                } else {
+                    open.add(row)
+                    flush(closed = true)
+                }
+            }
+            else -> {
+                // 未知事件：结束当前会话，单独成卡，避免被静默吞掉
+                flush(closed = false)
+                emit(listOf(row), closed = true, withConnect = false)
+            }
         }
     }
-    flush()
-    return out
+    flush(closed = false)
+    return sessions.asReversed()
 }
 
-private fun buildRoamGroup(rows: List<WifiRow>): LogView {
-    if (rows.size == 1) return buildLogView(rows.single().raw, isTask = false)
-    val chronological = rows.asReversed()
-    val first = chronological.first()
-    val last = chronological.last()
-    val bssids = chronological.map { it.bssid }.filter { it.isNotBlank() }.distinct()
-    val actions = chronological.map { it.actions }.filter { it.isNotBlank() }.distinct()
-    val detail = buildString {
-        if (first.place.isNotBlank()) append("地点 ${first.place}")
-        if (bssids.isNotEmpty()) {
-            if (isNotEmpty()) append(" · ")
-            append("BSSID ")
-            append(if (bssids.size == 1) bssids.first() else "${bssids.first()} → ${bssids.last()}")
-        }
-        if (actions.isNotEmpty()) {
-            if (isNotEmpty()) append(" · ")
-            append("动作 ${actions.joinToString("、")}")
+/** 会话卡片第二行的时间描述。 */
+internal fun sessionTimeLine(session: WifiSession, isToday: Boolean): String {
+    val first = session.events.first()
+    val last = session.events.last()
+    if (session.orphan) return "${first.time} ${wifiEventLabel(first.event)}"
+    val startVerb = if (session.startedWithConnect) "连接" else "漫游"
+    return when {
+        session.closed && session.events.size > 1 -> "${first.time} $startVerb → ${last.time} 断开"
+        session.closed -> "${first.time} $startVerb → 断开"
+        else -> "${first.time} $startVerb → ${if (isToday) "进行中" else "未断开"}"
+    }
+}
+
+/** 会话卡片第三行：时长 · 漫游次数 · 动作汇总。 */
+internal fun sessionSummary(session: WifiSession): String {
+    if (session.orphan) {
+        return if (session.placeLabel.isNotBlank()) "地点 ${session.placeLabel}" else "未配对断开"
+    }
+    val parts = ArrayList<String>()
+    val minutes = sessionDurationMinutes(session)
+    if (minutes != null && (session.events.size > 1 || session.closed)) {
+        parts += formatDuration(minutes)
+    }
+    parts += "漫游 ${session.events.count { it.event == "ROAM" }} 次"
+    parts += actionSummary(session.events)
+    return parts.joinToString(" · ")
+}
+
+internal fun sessionDurationMinutes(session: WifiSession): Int? {
+    val first = clockSeconds(session.events.first().time) ?: return null
+    val last = clockSeconds(session.events.last().time) ?: return null
+    return ((last - first).coerceAtLeast(0)) / 60
+}
+
+private fun clockSeconds(clock: String): Int? {
+    val p = clock.split(':')
+    if (p.size != 3) return null
+    val h = p[0].toIntOrNull() ?: return null
+    val m = p[1].toIntOrNull() ?: return null
+    val s = p[2].toIntOrNull() ?: return null
+    return h * 3600 + m * 60 + s
+}
+
+internal fun formatDuration(minutes: Int): String = when {
+    minutes < 1 -> "不到 1 分钟"
+    minutes < 60 -> "$minutes 分钟"
+    minutes % 60 == 0 -> "${minutes / 60} 小时"
+    else -> "${minutes / 60} 小时 ${minutes % 60} 分"
+}
+
+/** 汇总会话内所有事件的动作（模块格式：逗号分隔的 LOCK:任务名 / PAUSE:任务名）。 */
+internal fun actionSummary(events: List<WifiRow>): String {
+    val counts = LinkedHashMap<String, Int>()
+    events.forEach { ev ->
+        ev.actions.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { token ->
+            val label = when {
+                token.startsWith("LOCK:") -> "锁定 PPS"
+                token.startsWith("PAUSE:") -> "暂停 PPS"
+                else -> token
+            }
+            counts[label] = (counts[label] ?: 0) + 1
         }
     }
-    return LogView(
-        raw = chronological.joinToString("\n") { it.raw },
-        time = if (first.time == last.time) first.time else "${first.time} – ${last.time}",
-        badge = "漫游 ×${chronological.size}",
-        title = first.ssid.ifBlank { "WiFi 事件" },
-        detail = detail.ifBlank { "漫游" },
-        accent = Color(0xFF1E88E5),
-        mergedLines = chronological.size,
-    )
+    if (counts.isEmpty()) return "无动作"
+    return counts.entries.joinToString(" · ") { "${it.key} ${it.value} 次" }
+}
+
+/** BSSID 只显示末两段，例如 68:dd:b7:d5:72:27 → …72:27。 */
+internal fun shortBssid(bssid: String): String {
+    val parts = bssid.split(':').filter { it.isNotBlank() }
+    return when {
+        parts.isEmpty() -> ""
+        parts.size <= 2 -> bssid
+        else -> "…" + parts.takeLast(2).joinToString(":")
+    }
 }
 
 /** 分块排版：每 8 条让出调度、每 64 条回调一批成品，保证入场即可见且 UI 不饿死。 */
@@ -1270,6 +1393,165 @@ private fun rangeLabel(window: List<LocalDate>): String {
             "${end.monthValue} 月 ${end.dayOfMonth} 日"
         else -> "${start.monthValue} 月 ${start.dayOfMonth} 日 – ${end.dayOfMonth} 日"
     }
+}
+
+@Composable
+private fun WifiSessionCard(
+    session: WifiSession,
+    isToday: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val hasActions = session.events.any { it.actions.isNotBlank() }
+    val accent = when {
+        session.orphan -> Color(0xFF9AA1AB)
+        hasActions -> Color(0xFF1E88E5)
+        else -> Color(0xFF2E9E4F)
+    }
+    val expandable = !session.orphan
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { if (expandable) onToggle() },
+                onLongClick = {
+                    clipboard.setText(AnnotatedString(session.events.joinToString("\n") { it.raw }))
+                    val text = if (session.events.size > 1) "已复制整组日志" else "已复制该条日志"
+                    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                },
+            ),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(accent))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (session.orphan && session.events.first().event == "DISCONNECT") {
+                            "WiFi 已断开"
+                        } else {
+                            session.ssid.ifBlank { "WiFi 事件" }
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (session.placeLabel.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = session.placeLabel,
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (expandable) {
+                        Text(
+                            text = if (expanded) "⌄" else "›",
+                            fontSize = 15.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = sessionTimeLine(session, isToday),
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = sessionSummary(session),
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (expanded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 4.dp)
+                            .height(1.dp)
+                            .background(MiuixTheme.colorScheme.dividerLine),
+                    )
+                    session.events.forEach { ev ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = ev.time,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = wifiEventLabel(ev.event),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = wifiEventColor(ev.event),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val bssid = shortBssid(ev.bssid)
+                            val detail = bssid.ifBlank {
+                                if (session.placeLabel.isNotBlank()) "地点 ${session.placeLabel}" else ""
+                            }
+                            Text(
+                                text = detail,
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (ev.actions.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = ev.actions,
+                                    fontSize = 10.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun wifiEventLabel(event: String): String = when (event) {
+    "CONNECT" -> "连接"
+    "DISCONNECT" -> "断开"
+    "ROAM" -> "漫游"
+    else -> event
+}
+
+private fun wifiEventColor(event: String): Color = when (event) {
+    "CONNECT" -> Color(0xFF2E9E4F)
+    "ROAM" -> Color(0xFF1E88E5)
+    "DISCONNECT" -> Color(0xFF9AA1AB)
+    else -> Color(0xFF9AA1AB)
 }
 
 @Composable
