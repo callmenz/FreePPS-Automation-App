@@ -91,19 +91,23 @@ fun LineGlyphIcon(
             }
 
             LineGlyph.Refresh -> {
+                // 顺时针环形箭头：弧线在右侧留出缺口，末端接折角箭头
+                val arcRadius = 7f * u
                 drawArc(
                     color = tint,
-                    startAngle = -55f,
-                    sweepAngle = 285f,
+                    startAngle = 20f,
+                    sweepAngle = 295f,
                     useCenter = false,
-                    topLeft = Offset(3f * u, 3f * u),
-                    size = Size(14f * u, 14f * u),
+                    topLeft = Offset(10f * u - arcRadius, 10f * u - arcRadius),
+                    size = Size(arcRadius * 2, arcRadius * 2),
                     style = stroke,
                 )
                 val arrow = Path().apply {
-                    moveTo(12.6f * u, 2.6f * u)
-                    lineTo(17f * u, 2.6f * u)
-                    lineTo(17f * u, 7f * u)
+                    moveTo(14.95f * u, 5.05f * u)
+                    lineTo(18.8f * u, 8.3f * u)
+                    moveTo(18.8f * u, 3.6f * u)
+                    lineTo(18.8f * u, 8.3f * u)
+                    lineTo(14.2f * u, 8.3f * u)
                 }
                 drawPath(arrow, color = tint, style = stroke)
             }

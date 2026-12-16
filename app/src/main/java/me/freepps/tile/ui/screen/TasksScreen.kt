@@ -78,7 +78,11 @@ fun TasksScreen(
         val today = LocalDate.now()
         val result = withContext(Dispatchers.IO) {
             logStore.load(today).map { logsByDay ->
-                logsByDay[today]?.taskLines.orEmpty().takeLast(2)
+                // 最近 10 条执行记录（跨日期，最新在前）
+                logsByDay.toSortedMap().values
+                    .flatMap { it.taskLines }
+                    .takeLast(10)
+                    .asReversed()
             }
         }
         result.onSuccess { lines ->
@@ -159,17 +163,17 @@ fun TasksScreen(
                 ) {
                     when {
                         recentLoading -> Text(
-                            text = "正在读取今天的执行记录…",
+                            text = "正在读取最近的执行记录…",
                             fontSize = 11.5.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         recentFailed -> Text(
-                            text = "无法读取今天的执行记录",
+                            text = "无法读取最近的执行记录",
                             fontSize = 11.5.sp,
                             color = MiuixTheme.colorScheme.error,
                         )
                         recent.isEmpty() -> Text(
-                            text = "今天还没有执行记录",
+                            text = "还没有执行记录",
                             fontSize = 11.5.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

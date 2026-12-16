@@ -188,7 +188,8 @@ fun ModuleLogScreen(
             emptyList()
         }
     }
-    var expandedSessions by remember(selectedDate, tab) { mutableStateOf(setOf<Int>()) }
+    // 一次只展开一张会话卡片，展开新卡片时旧卡片自动收起
+    var expandedSession by remember(selectedDate, tab) { mutableStateOf<Int?>(null) }
 
     // ---- 文本预测量（沿用：后台线程排版，卡片渲染只做 Canvas.drawText）----
     val measurer = rememberTextMeasurer()
@@ -449,13 +450,9 @@ fun ModuleLogScreen(
                                     WifiSessionCard(
                                         session = s,
                                         isToday = selectedDate == LocalDate.now(),
-                                        expanded = i in expandedSessions,
+                                        expanded = expandedSession == i,
                                         onToggle = {
-                                            expandedSessions = if (i in expandedSessions) {
-                                                expandedSessions - i
-                                            } else {
-                                                expandedSessions + i
-                                            }
+                                            expandedSession = if (expandedSession == i) null else i
                                         },
                                     )
                                 }
@@ -1435,34 +1432,43 @@ private fun WifiSessionCard(
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (session.orphan && session.events.first().event == "DISCONNECT") {
-                            "WiFi 已断开"
-                        } else {
-                            session.ssid.ifBlank { "WiFi 事件" }
-                        },
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (session.placeLabel.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                    // 左侧标题区占满剩余宽度：SSID 单行省略，地点名紧随其后
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = session.placeLabel,
-                            fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            text = if (session.orphan && session.events.first().event == "DISCONNECT") {
+                                "WiFi 已断开"
+                            } else {
+                                session.ssid.ifBlank { "WiFi 事件" }
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (session.placeLabel.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = session.placeLabel,
+                                fontSize = 11.5.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.weight(1f))
+                    // 展开箭头固定在卡片右侧同一位置
                     if (expandable) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (expanded) "⌄" else "›",
                             fontSize = 15.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(16.dp),
                         )
                     }
                 }
