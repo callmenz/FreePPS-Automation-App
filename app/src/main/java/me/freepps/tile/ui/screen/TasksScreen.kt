@@ -8,7 +8,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,7 +71,7 @@ fun TasksScreen(
     // 地点表转 map，避免每条任务在组合期做 O(n) 线性查找
     val placeById = remember(places) { places.associateBy { it.id } }
     val logStore = remember { ModuleLogStore() }
-    var recent by remember { mutableStateOf<List<LogView>>(emptyList()) }
+    var recent by remember { mutableStateOf<List<RecentExecution>>(emptyList()) }
     var recentLoading by remember { mutableStateOf(true) }
     var recentFailed by remember { mutableStateOf(false) }
 
@@ -78,15 +80,17 @@ fun TasksScreen(
         val today = LocalDate.now()
         val result = withContext(Dispatchers.IO) {
             logStore.load(today).map { logsByDay ->
-                // 最近 10 条执行记录（跨日期，最新在前）
-                logsByDay.toSortedMap().values
-                    .flatMap { it.taskLines }
+                // 最近 10 条执行记录（跨日期，最新在前），保留每条所属日期
+                logsByDay.toSortedMap().entries
+                    .flatMap { (date, day) -> day.taskLines.map { date to it } }
                     .takeLast(10)
                     .asReversed()
             }
         }
         result.onSuccess { lines ->
-            recent = lines.map { buildLogView(it.raw, isTask = true) }
+            recent = lines.map { (date, line) ->
+                RecentExecution(date, buildLogView(line.raw, isTask = true))
+            }
             recentFailed = false
         }.onFailure {
             recentFailed = true
@@ -177,7 +181,7 @@ fun TasksScreen(
                             fontSize = 11.5.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        else -> recent.forEach { view -> RecentExecutionRow(view) }
+                        else -> recent.forEach { item -> RecentExecutionRow(item) }
                     }
                     Text(
                         text = "查看全部日志（按天） ›",
@@ -194,45 +198,72 @@ fun TasksScreen(
     }
 }
 
-/** 任务页紧凑执行行：时间、结果色标、任务名。 */
+/** 任务页最近执行行：日期 + 时间、结果、任务名，第二行显示触发与原因。 */
+private data class RecentExecution(val date: LocalDate, val view: LogView)
+
 @Composable
-private fun RecentExecutionRow(view: LogView) {
+private fun RecentExecutionRow(item: RecentExecution) {
+    val view = item.view
+    val dateTime = "%02d-%02d %s".format(
+        item.date.monthValue,
+        item.date.dayOfMonth,
+        view.time,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(10.dp))
             .background(MiuixTheme.colorScheme.surface)
             .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(18.dp)
+                .fillMaxHeight()
                 .clip(RoundedCornerShape(1.5.dp))
                 .background(view.accent),
         )
-        Text(
-            text = view.time,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Text(
-            text = view.badge,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = view.accent,
-        )
-        Text(
-            text = view.title,
+        Column(
             modifier = Modifier.weight(1f),
-            fontSize = 11.5.sp,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = dateTime,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Text(
+                    text = view.badge,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = view.accent,
+                )
+                Text(
+                    text = view.title,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 12.5.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (view.detail.isNotBlank()) {
+                Text(
+                    text = view.detail,
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
