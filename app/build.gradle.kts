@@ -24,8 +24,8 @@ android {
         applicationId = "me.freepps.tile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20261208
-        versionName = "1.7.1"
+        versionCode = 20261216
+        versionName = "1.7.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
