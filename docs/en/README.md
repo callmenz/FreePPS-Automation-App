@@ -1,52 +1,115 @@
-# FreePPS App
+<div align="center">
 
-**English** | [简体中文](../../README.md)
+# ⚡ FreePPS App
 
-This Android app manages the [FreePPS automation module](https://github.com/callmenz/FreePPS-Automation). The app stores tasks and places locally as JSON. The module runs the schedule, watches Wi-Fi events and writes the charging state. Once the configuration has synced, the app can leave the foreground.
+**Charging policy that follows your time and place.**
 
-## Interface preview
+The companion Android app for the [FreePPS automation module](https://github.com/callmenz/FreePPS-Automation). Toggle PPS from Home, the Quick Settings tile or a status notification, or let schedules and Wi-Fi places switch it for you.
 
-The **V11 redesign** is available in light and dark themes. The mockups cover Home, Tasks, Places, automatic task logs, Settings and task editing. Wi-Fi networks, places, tasks and logs in the mockups are sample data.
+[简体中文](../../README.md) · [Companion module](https://github.com/callmenz/FreePPS-Automation)
+
+[![CI](https://img.shields.io/github/actions/workflow/status/callmenz/FreePPS-Automation-App/ci.yml?branch=main&label=CI&logo=github&style=flat-square)](https://github.com/callmenz/FreePPS-Automation-App/actions/workflows/ci.yml)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white&style=flat-square)](https://developer.android.com/)
+[![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white&style=flat-square)](https://kotlinlang.org/)
+[![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4284F4?logo=jetpackcompose&logoColor=white&style=flat-square)](https://developer.android.com/compose)
+[![Miuix](https://img.shields.io/badge/Component-Miuix%200.8.8-2563EB?style=flat-square)](https://github.com/compose-miuix-ui/miuix)
+[![Apache-2.0](https://img.shields.io/github/license/callmenz/FreePPS-Automation-App?color=blue&style=flat-square)](../../LICENSE)
+
+</div>
+
+---
+
+> [!NOTE]
+> **The app edits and syncs; the module executes.** Place detection, scheduling and charging-node writes all live in the FreePPS module. Once a sync succeeds, the app can leave the foreground. Without the module or root access, you can still edit your configuration offline.
+
+## 🎨 Interface preview
+
+<p align="center"><strong>V11 redesign</strong> · Light and dark themes · Home / Tasks / Places / Logs / Settings / Task editor</p>
 
 | Light theme | Dark theme |
 | :---: | :---: |
 | <a href="../images/ui-v11/FreePPS-UI-v11-redesign.png"><img src="../images/ui-v11/FreePPS-UI-v11-redesign.png" alt="FreePPS V11 interface design: light theme" width="420"></a> | <a href="../images/ui-v11/FreePPS-UI-v11-redesign-dark.png"><img src="../images/ui-v11/FreePPS-UI-v11-redesign-dark.png" alt="FreePPS V11 interface design: dark theme" width="420"></a> |
 
-Select a mockup to open the full-size image. Vector sources: [light theme SVG](../images/ui-v11/FreePPS-UI-v11-redesign.svg) · [dark theme SVG](../images/ui-v11/FreePPS-UI-v11-redesign-dark.svg).
+<p align="center"><sub>Select a mockup to open the full-size image · Wi-Fi networks, places, tasks and logs shown here are sample data</sub><br>
+Vector sources: <a href="../images/ui-v11/FreePPS-UI-v11-redesign.svg">light theme SVG</a> · <a href="../images/ui-v11/FreePPS-UI-v11-redesign-dark.svg">dark theme SVG</a></p>
 
-## Set up automation
+## ✨ Highlights
 
-1. Install the companion module on a supported rooted device. Check root access on **Home**. Notification access is optional.
-2. On **Places**, save the current Wi-Fi network. A place can match by SSID alone and collect access points, or require a known BSSID. Strict matching requires at least one BSSID.
-3. On **Tasks**, choose a schedule, Wi-Fi place entry or disconnection, the weekdays and an action. **Lock** enables public PPS. **Pause** requests a return to the stock policy. A scheduled task can also require a place. Roaming between access points in the same place does not trigger a new entry.
-4. Use **Settings** to switch the theme or enable travel mode. Travel mode pauses automatic tasks. The home switch and Quick Settings tile still work.
+| Capability | What it gives you |
+| :-- | :-- |
+| **⏱️ Multi-condition automation** | Schedule, Wi-Fi connection and Wi-Fi disconnection triggers. Scheduled tasks can also require a place, so a rule runs only at the right time and place. |
+| **📍 Wi-Fi places, no location permission** | Identify a place by SSID / BSSID. Roaming between access points in the same place only updates the connection information. |
+| **🎛️ Control from wherever you are** | Home, the Quick Settings tile and status notifications share one write path. Manual actions, automation, travel mode and manual protection work together. |
+| **🔄 Reliable configuration sync** | Tasks, places and settings are stored locally as JSON and synced with version-checked `snapshot` / `apply-all` calls, keeping concurrent writes from overwriting each other. |
+| **🗂️ Logs you can act on** | Browse task history, Wi-Fi events and module logs by day; filter, export, share or clear whole days when troubleshooting. |
+| **🎨 A native, modern interface** | Built with Kotlin, Jetpack Compose and Miuix, with system, light and dark themes. |
 
-## Configuration and recovery
+## 📱 Pages and features
 
-The app first tries to import tasks, places and settings from `/data/adb/freepps/`. If root is unavailable or the initial import fails, automatic export is suspended. After restoring access, reopen the app, return to the foreground or refresh Home. You can edit locally while offline. Check the module logs before assuming a change has taken effect.
+The bottom navigation is **Home / Tasks / Places / Settings**.
 
-The app combines rapid edits and serializes exports. It reads `control.sh snapshot` and submits all three payloads with `apply-all <version>`. A stale revision is rejected. The app can read the legacy files when the module lacks `snapshot`. That path has no revision check. The app preserves the module's `manual_protect` setting and merges observed BSSIDs only for the same place ID and SSID. An unconfirmed export is checked again on the next sync opportunity.
+| Page | What it does |
+| :-- | :-- |
+| **Home** | PPS status card, notification and root permission checks, manual refresh and usage guidance. |
+| **Tasks** | Task list with enable switches, swipe-to-delete and undo. |
+| **Task editor** | Name, schedule / Wi-Fi connect / Wi-Fi disconnect trigger, weekdays, time and place pickers, and the lock / pause PPS action. |
+| **Places** | Current Wi-Fi, SSID / BSSID details, saved places and add, edit or delete actions. |
+| **Settings** | Theme (system / light / dark), travel mode, status notification, diagnostics, version and open-source links. Travel mode pauses scheduled and Wi-Fi tasks; manual controls and the tile still work. |
+| **Notifications and tile** | Toggle, refresh or turn PPS off from the Quick Settings tile or status notification. The notification is off by default, and the tile keeps working without it. |
 
-The limits are 500 tasks, 500 places and 400,000 Base64 characters per payload. An enabled Wi-Fi task needs a valid place. See `module/FORMAT.md` in the matching module checkout for the file format.
+A Wi-Fi task runs its connect action when you enter the place. Roaming to another access point in the same place only updates connection information; the disconnect action is driven by a disconnection event.
 
-## Notifications and diagnostics
+## 🔄 Configuration sync and recovery
 
-- The status notification defaults to off. Check the Android 13+ permission, app notifications and the status notification channel. The tile still works when the notification is off.
-- **Settings → Diagnostics → Automatic task logs** shows listener status, task history and Wi-Fi events. The log screen always covers the last 7 days (today plus the previous six); pick a date to see only that day. Per-day module files are read first, and legacy `task_history.log(.1)` and `wifi_events.log(.1)` lines are merged in. Export the selected day from the top bar, or use Manage to export or delete whole days. Long-press to copy a raw line. Redact Wi-Fi names and addresses before sharing.
-- A failed refresh keeps the last successful data and shows a warning. A successful empty read clears the list. If the listener is stopped, the Wi-Fi information is the last recorded value.
+Tasks and places are stored locally as JSON. On first launch, the app tries to import tasks, places and settings from `/data/adb/freepps/`. If that first read fails, automatic export is suspended. After restoring root access or the module, reopen the app, return it to the foreground or refresh Home.
 
-## Build and debug
+Rapid edits are combined and exported in order. The app prefers `control.sh snapshot` and submits all three payloads together with `apply-all <version>`, so the module rejects a stale revision if another write happened in between. When an older module lacks `snapshot`, the app can fall back to reading the three legacy files; that compatibility path has no revision check. If the previous export was not confirmed, the next sync checks again even when the local configuration has not changed.
 
-Use JDK 17, Gradle 9.9.3 and Android SDK 37.2. The app targets SDK 35 and requires SDK 26 or newer. This checkout only includes the wrapper properties. Use a local Gradle installation in the app repository.
+Sync preserves the module's `manual_protect` setting and merges historical BSSIDs only when both the **place ID and SSID match**. Manual protection defaults to 60 seconds; the app has no separate duration setting.
 
-```sh
+## 🩺 Notifications and diagnostics
+
+- **📡 Status notification not showing?** Check the status notification switch in Settings. Android 13 and newer also requires notification permission. Both the app notifications and status notification categories must be enabled; select a restricted item to open the matching system settings.
+- **⏰ Task did not run?** Open **Settings → Diagnostics → Automatic task logs** and compare task history with Wi-Fi events. `already` means PPS was already in the target state. When the listener is not running, the Wi-Fi information shown is the last recorded value.
+- **📜 Logs did not change?** Return to the foreground or refresh manually. The log screen always covers the last 7 days (today plus the previous six); pick a date to see only that day. A failed refresh keeps the last successful data and shows a warning; a successful empty read clears the list. Per-day module files are read first, and legacy `task_history.log(.1)` and `wifi_events.log(.1)` lines are merged in. Export the selected day from the top bar, or use Manage to export or delete whole days. Long-press to copy a raw line. **Redact Wi-Fi names and addresses before sharing.**
+
+## ⚠️ Limitations
+
+- Controlling PPS or running automatic tasks requires **root access and the companion module**. Changes stored only in the app take effect after a successful sync.
+- Up to **500 tasks** and **500 places**; each configuration payload is limited to **400,000 Base64 characters**.
+- Strict BSSID matching requires at least one BSSID. A Wi-Fi task needs a valid place before it can be enabled.
+
+<a id="build-and-debug"></a>
+
+## 🛠️ Build and debug
+
+| Item | Version |
+| :-- | :-- |
+| JDK | 17 |
+| Gradle | 9.9.3 |
+| Android Gradle Plugin | 9.5.3 |
+| Kotlin Compose plugin | 2.5.0 |
+| Compose BOM | 2026.12.00 |
+| Miuix | 0.8.8 |
+| compileSdk / targetSdk / minSdk | 37.2 / 35 / 26 |
+
+This checkout includes only `gradle-wrapper.properties`. From the repository root, use a local Gradle 9.9.3 installation to build the Debug APK and run the JVM unit tests.
+
+```bash
 gradle :app:assembleDebug
 gradle :app:testDebugUnitTest
 ```
 
-The debug APK is `app/build/outputs/apk/debug/app-debug.apk` (`me.freepps.tile.dev`). Release builds use `me.freepps.tile` and require a complete local `keystore.properties` at the repository root. Keep signing material out of version control.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Running tests offline also needs a local cache of `junit:junit:4.13.2`.
 
-The v2 CLI lives in `app/src/debug` only. It requires `android.permission.DUMP` on the sender. Check the API with a read-only request on an authorized debug device.
+### Packages and signing
+
+- Release builds use `me.freepps.tile` and require a complete local `keystore.properties` at the repository root. Keep signing configuration and keys out of version control.
+- Debug builds use `me.freepps.tile.dev` and can coexist with release. The two apps keep separate local settings and operate the same module.
+
+### Debug CLI v2
+
+The receiver and debug tools are compiled only in `app/src/debug`. Callers must hold `android.permission.DUMP`. On an authorized debug device, confirm the API version with the read-only `version` command.
 
 ```sh
 adb shell am broadcast -n me.freepps.tile.dev/me.freepps.tile.DebugCommandReceiver \
@@ -54,17 +117,34 @@ adb shell am broadcast -n me.freepps.tile.dev/me.freepps.tile.DebugCommandReceiv
 adb shell run-as me.freepps.tile.dev cat files/debug_cli/result.txt
 ```
 
-Send one request at a time and wait for a fresh `OK|v2|version` record with `debugApi=2` and a final `END|OK|0`. Use `help` to list commands. `config` shows local preferences and `task-list` reads module tasks.
+Send one request at a time. The result is written inside the app and shows `RUNNING|v2|version` while it is in progress. Wait for the file to update; a successful result includes `OK|v2|version`, `debugApi=2` and the final `END|OK|0`. On failure, inspect `ERR|<code>|<message>`. Use `help` in place of `version` to list all commands.
 
-Both `task-recheck` and `task-run` require matching module support. The former may run due TIME tasks. The latter can change real PPS state even for a disabled task. It tests the action directly without rewriting configuration. Module disable, travel mode and manual protection still apply.
+`config` shows local preferences and `task-list` reads module tasks. The following two commands require matching module support, and **either can change the actual PPS state**.
 
-Changing the charging policy can affect proprietary fast charging. Check device and charger compatibility before use.
+- `task-recheck` asks the module to re-evaluate due scheduled tasks.
+- `task-run` tests a task selected with `--es arg <task-id>` directly, bypassing enable state, weekday, time, place and trigger type. Module disable, travel mode and manual protection still apply, and the saved configuration is left unchanged.
 
-## Upstream
+## 🌱 Open source and credits
 
-- Original app: [Seyud/FreePPS_app](https://github.com/Seyud/FreePPS_app) (Apache-2.0)
-- Original module: [Seyud/FreePPS](https://github.com/Seyud/FreePPS) (GPL-3.0)
-- This repo: [callmenz/FreePPS-Automation-App](https://github.com/callmenz/FreePPS-Automation-App)
-- Companion module: [callmenz/FreePPS-Automation](https://github.com/callmenz/FreePPS-Automation)
+This project builds on the following work:
 
-This repository keeps the Apache-2.0 license; see [LICENSE](../../LICENSE).
+| Project | Role | License |
+| :-- | :-- | :-- |
+| [Seyud/FreePPS_app](https://github.com/Seyud/FreePPS_app) | Original app | Apache-2.0 |
+| [Seyud/FreePPS](https://github.com/Seyud/FreePPS) | Original module | GPL-3.0 |
+| [callmenz/FreePPS-Automation-App](https://github.com/callmenz/FreePPS-Automation-App) | This repository | Apache-2.0 |
+| [callmenz/FreePPS-Automation](https://github.com/callmenz/FreePPS-Automation) | Companion module | GPL-3.0 |
+
+Original author: Seyud. Module thanks: Coolapk @低线阻狂魔 and @花橋桥 for providing charging nodes.
+
+This repository keeps the Apache License 2.0; see [LICENSE](../../LICENSE). The FreePPS module is a separate GPL-3.0 repository, and the two components collaborate through process and file interfaces without sharing code.
+
+## ⚠️ Disclaimer
+
+> Unlocking PPS, root access and writes to system charging nodes carry risk. They can change charging policy, disable stock fast charging or cause device problems. Understand the risks before proceeding; this project is not responsible for device damage, data loss or warranty issues.
+
+---
+
+<div align="center">
+<sub>If FreePPS helps you, consider giving it a ⭐</sub>
+</div>

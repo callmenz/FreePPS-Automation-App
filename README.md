@@ -1,40 +1,65 @@
-# FreePPS App
+<div align="center">
 
-[English](docs/en/README.md) | **简体中文**
+# ⚡ FreePPS App
 
-[FreePPS 自动化模块](https://github.com/callmenz/FreePPS-Automation)的配套 Android 应用。可以在首页、快捷设置磁贴或状态通知中切换 PPS，也可以设置工作日到点锁定、回家连接 WiFi 后暂停等规则。
+**让充电策略，跟着时间与地点走。**
 
-App 在本地保存和同步配置。**模块负责识别地点、调度任务和写入充电节点**，同步成功后不需要保持 App 在前台。未安装模块或 Root 不可用时，仍可编辑本地配置。
+[FreePPS 自动化模块](https://github.com/callmenz/FreePPS-Automation) 的配套 Android App。在首页、快捷设置磁贴或状态通知中切换 PPS，也可以让工作日到点、回家、离开公司等场景自动接管充电策略。
 
-## 界面预览
+[English](docs/en/README.md) · [配套模块](https://github.com/callmenz/FreePPS-Automation)
 
-下图是 **V11 重设计稿**，同时提供浅色与深色主题，覆盖首页、任务、地点、自动任务日志、设置和任务编辑等界面。设计稿中的 WiFi、地点、任务与日志均为演示数据。
+[![CI](https://img.shields.io/github/actions/workflow/status/callmenz/FreePPS-Automation-App/ci.yml?branch=main&label=CI&logo=github&style=flat-square)](https://github.com/callmenz/FreePPS-Automation-App/actions/workflows/ci.yml)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white&style=flat-square)](https://developer.android.com/)
+[![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white&style=flat-square)](https://kotlinlang.org/)
+[![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4284F4?logo=jetpackcompose&logoColor=white&style=flat-square)](https://developer.android.com/compose)
+[![Miuix](https://img.shields.io/badge/Component-Miuix%200.8.8-2563EB?style=flat-square)](https://github.com/compose-miuix-ui/miuix)
+[![Apache-2.0](https://img.shields.io/github/license/callmenz/FreePPS-Automation-App?color=blue&style=flat-square)](LICENSE)
+
+</div>
+
+---
+
+> [!NOTE]
+> **App 负责编辑与同步，模块负责执行。** 地点识别、任务调度和充电节点写入都在 FreePPS 模块中完成；同步成功后，App 可以退到后台。没有安装模块或没有 Root 时，仍可离线编辑本地配置。
+
+## 🎨 界面预览
+
+<p align="center"><strong>V11 重设计稿</strong> · 浅色与深色主题 · 首页 / 任务 / 地点 / 日志 / 设置 / 任务编辑</p>
 
 | 浅色主题 | 深色主题 |
 | :---: | :---: |
 | <a href="docs/images/ui-v11/FreePPS-UI-v11-redesign.png"><img src="docs/images/ui-v11/FreePPS-UI-v11-redesign.png" alt="FreePPS V11 界面设计稿：浅色主题" width="420"></a> | <a href="docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.png"><img src="docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.png" alt="FreePPS V11 界面设计稿：深色主题" width="420"></a> |
 
-点击图片可查看原图。矢量源文件：[浅色主题 SVG](docs/images/ui-v11/FreePPS-UI-v11-redesign.svg) · [深色主题 SVG](docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.svg)。
+<p align="center"><sub>点击图片查看原图 · 设计稿中的 WiFi、地点、任务与日志均为演示数据</sub><br>
+矢量源文件：<a href="docs/images/ui-v11/FreePPS-UI-v11-redesign.svg">浅色主题 SVG</a> · <a href="docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.svg">深色主题 SVG</a></p>
 
-## 项目目标
+## ✨ 功能亮点
 
-- **自动化 PPS 开关**：支持定时、连接 WiFi、断开 WiFi 三类触发方式，可组合“时间 + 地点”条件。
-- **用 WiFi 识别地点**：不申请定位权限，通过 SSID / BSSID 判断“在家 / 在公司”，降低后台耗电和权限门槛。
-- **App 负责配置，模块负责执行**：App 只编辑并同步任务/地点/设置，实际调度、WiFi 事件匹配与 PPS 节点写入由 FreePPS 模块完成。
-- **保持开源可复现**：继续使用 Apache-2.0 许可证，构建工具链和依赖版本全部写入仓库。
+| 能力 | 说明 |
+| :-- | :-- |
+| **⏱️ 多条件自动任务** | 支持 **定时 / 连接 WiFi / 断开 WiFi** 三类触发，定时任务还可以叠加地点条件，让规则只在正确的时间与地点生效。 |
+| **📍 用 WiFi 识别地点** | 不申请定位权限，通过 SSID / BSSID 判断所在位置；同一地点切换 AP 时只更新连接信息。 |
+| **🎛️ 随处可控** | 首页、快捷设置磁贴、状态通知共用写入入口；手动操作、自动任务、出差模式与手动保护协同工作。 |
+| **🔄 配置可靠同步** | 任务、地点与设置保存在本机，通过带版本校验的 `snapshot` / `apply-all` 与模块同步，避免并发写入互相覆盖。 |
+| **🗂️ 日志可查可导出** | 自动任务执行记录、WiFi 事件与模块日志按天查看，支持筛选、导出、分享和整日清理，排查问题有迹可循。 |
+| **🎨 原生现代化界面** | Kotlin + Jetpack Compose + Miuix，支持跟随系统、浅色与深色主题。 |
 
-## 当前功能
+## 📱 页面与功能
 
-- 底部导航：首页 / 任务 / 地点 / 设置
-- 首页：PPS 状态卡、通知权限与 Root 权限检测、刷新、使用说明
-- 任务：任务列表、启停开关、左滑删除、撤销
-- 任务编辑：名称、定时 / 连接 WiFi / 断开 WiFi、星期、时间选择、地点选择、锁定 / 暂停 PPS
-- 地点：当前 WiFi、SSID / BSSID 展示、地点列表、新增/编辑/删除地点
-- 设置：主题模式（跟随系统 / 浅色 / 深色）、出差模式、状态通知、诊断、版本与开源地址。出差模式暂停定时与 WiFi 任务，手动开关和磁贴仍可用。
-- WiFi 任务：进入地点时触发连接任务，同一地点换 AP 只更新连接信息。离开任务由断开事件触发。
-- 状态通知默认关闭，支持切换、刷新和关闭。关闭通知后，磁贴仍能切换 PPS。
+底部导航包含 **首页 / 任务 / 地点 / 设置**。
 
-## 配置同步与恢复
+| 页面 | 功能 |
+| :-- | :-- |
+| **首页** | PPS 状态卡、通知权限与 Root 权限检测、手动刷新、使用说明。 |
+| **任务** | 任务列表、启停开关、左滑删除与撤销。 |
+| **任务编辑** | 名称、定时 / 连接 WiFi / 断开 WiFi、星期、时间选择、地点选择、锁定 / 暂停 PPS。 |
+| **地点** | 当前 WiFi、SSID / BSSID 展示、地点列表，以及新增、编辑、删除地点。 |
+| **设置** | 主题模式（跟随系统 / 浅色 / 深色）、出差模式、状态通知、诊断、版本与开源地址。出差模式暂停定时与 WiFi 任务，手动开关和磁贴仍可用。 |
+| **通知与磁贴** | 通过快捷设置磁贴或状态通知切换、刷新、关闭 PPS。状态通知默认关闭，关闭后磁贴仍可使用。 |
+
+WiFi 任务在进入地点时触发连接任务，同一地点换 AP 只更新连接信息；离开任务由断开事件触发。
+
+## 🔄 配置同步与恢复
 
 任务与地点以 JSON 保存在本机。首次启动时，App 先尝试从模块的 `/data/adb/freepps/` 导入任务、地点与设置。若首次读取失败，App 暂停自动导出。恢复 Root 或模块后，可重新打开 App、回到前台或在首页刷新。
 
@@ -42,24 +67,24 @@ App 在本地保存和同步配置。**模块负责识别地点、调度任务�
 
 同步保留模块的 `manual_protect`，仅合并**地点 ID 与 SSID 均相同**的历史 BSSID。手动保护默认 60 秒，App 没有独立的时长设置项。
 
-## 通知与日志排查
+## 🩺 通知与日志排查
 
-- **状态通知没有显示**。在设置中检查状态通知开关。Android 13 及以上还需授予通知权限。应用通知和状态通知类别都要开启，点击受限项可进入对应的系统设置。
-- **任务没有执行**。打开「设置 → 诊断 → 自动任务日志」，对照执行历史和 WiFi 事件。`already` 表示 PPS 已处于目标状态。监听未运行时，WiFi 信息显示的是上次记录。
-- **日志没有变化**。回到前台或手动刷新。日志页固定展示最近 7 天（今天 + 前 6 天），点日期只显示当天记录；读取失败时会提示并保留上次成功的数据，成功读到空日志才清空。每类日志优先读取模块的按天文件，旧版 `task_history.log(.1)`、`wifi_events.log(.1)` 仍会合并展示。顶栏「导出当天」可分享当天 TXT，「管理」里可多选导出或按整天删除。长按可复制原始行，分享前请隐去网络名称和地址。
+- **📡 状态通知没有显示？** 在设置中检查状态通知开关。Android 13 及以上还需授予通知权限；应用通知和状态通知类别都要开启，点击受限项可进入对应的系统设置。
+- **⏰ 任务没有执行？** 打开「设置 → 诊断 → 自动任务日志」，对照执行历史和 WiFi 事件。`already` 表示 PPS 已处于目标状态；监听未运行时，WiFi 信息显示的是上次记录。
+- **📜 日志没有变化？** 回到前台或手动刷新。日志页固定展示最近 7 天（今天 + 前 6 天），点日期只显示当天记录；读取失败时会提示并保留上次成功的数据，成功读到空日志才清空。每类日志优先读取模块的按天文件，旧版 `task_history.log(.1)`、`wifi_events.log(.1)` 仍会合并展示。顶栏「导出当天」可分享当天 TXT，「管理」里可多选导出或按整天删除；长按可复制原始行。**分享前请隐去网络名称和地址。**
 
-## 使用限制
+## ⚠️ 使用限制
 
-- 设备需要 Root 和配套模块才能控制 PPS 或执行自动任务。仅保存在 App 的修改要等同步成功才会生效。
-- 任务与地点各最多 500 条，每类配置的 Base64 载荷最多 400000 个字符。
+- 设备需要 **Root 和配套模块**才能控制 PPS 或执行自动任务。仅保存在 App 的修改要等同步成功才会生效。
+- 任务与地点各最多 **500 条**，每类配置的 Base64 载荷最多 **400000 个字符**。
 - 开启 BSSID 严格校验至少需要一个 BSSID。启用 WiFi 任务前必须选择有效地点。
 
-## 构建
+<a id="构建"></a>
 
-环境要求：
+## 🛠️ 构建
 
 | 项 | 版本 |
-|---|---|
+| :-- | :-- |
 | JDK | 17 |
 | Gradle | 9.9.3 |
 | Android Gradle Plugin | 9.5.3 |
@@ -82,6 +107,8 @@ Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。离线运行�
 - Release 使用 `me.freepps.tile`，要求仓库根目录有完整的本地 `keystore.properties`。签名配置和密钥不要提交。
 - Debug 使用 `me.freepps.tile.dev`，可与正式版共存。两套 App 有各自的本地设置，操作同一个模块。
 
+<a id="debug-cli-v2"></a>
+
 ### Debug CLI v2
 
 接收器与调试工具只在 `app/src/debug` 中编译。调用方须持有 `android.permission.DUMP`。在已授权的调试设备上，用只读的 `version` 确认接口版本。
@@ -99,19 +126,27 @@ adb shell run-as me.freepps.tile.dev cat files/debug_cli/result.txt
 - `task-recheck` 请求重算到期的定时任务。
 - `task-run` 通过 `--es arg <任务ID>` 指定任务，直接测试其动作，跳过任务启用、星期、时间、地点和触发方式。模块禁用、出差模式及手动保护仍有效，正式配置保持不变。
 
-## 开源与来源
+## 🌱 开源与来源
 
 本项目是以下项目的衍生作品：
 
-- **原 App 项目**：[Seyud/FreePPS_app](https://github.com/Seyud/FreePPS_app)（Apache-2.0）
-- **原模块项目**：[Seyud/FreePPS](https://github.com/Seyud/FreePPS)（GPL-3.0）
-- **本仓库**：[callmenz/FreePPS-Automation-App](https://github.com/callmenz/FreePPS-Automation-App)
-- **配套模块仓库**：[callmenz/FreePPS-Automation](https://github.com/callmenz/FreePPS-Automation)
+| 项目 | 角色 | 许可证 |
+| :-- | :-- | :-- |
+| [Seyud/FreePPS_app](https://github.com/Seyud/FreePPS_app) | 原 App 项目 | Apache-2.0 |
+| [Seyud/FreePPS](https://github.com/Seyud/FreePPS) | 原模块项目 | GPL-3.0 |
+| [callmenz/FreePPS-Automation-App](https://github.com/callmenz/FreePPS-Automation-App) | 本仓库 | Apache-2.0 |
+| [callmenz/FreePPS-Automation](https://github.com/callmenz/FreePPS-Automation) | 配套模块仓库 | GPL-3.0 |
 
 原项目作者：Seyud（酷安 @瓦力喀）。模块致谢：酷安 @低线阻狂魔、酷安 @花橋桥 提供节点。
 
 本仓库沿用 Apache License 2.0，详见 [LICENSE](LICENSE)。FreePPS 模块为独立仓库，采用 GPL-3.0，两者通过进程/文件接口协作，不混用代码。
 
-## 免责声明
+## ⚠️ 免责声明
 
-PPS 解锁、Root、系统节点写入均有一定风险，可能导致充电策略变化、原装快充失效或设备异常。请在理解风险后自行决定是否使用；本项目不对设备损坏、数据丢失或保修问题负责。
+> PPS 解锁、Root、系统节点写入均有一定风险，可能导致充电策略变化、原装快充失效或设备异常。请在理解风险后自行决定是否使用；本项目不对设备损坏、数据丢失或保修问题负责。
+
+---
+
+<div align="center">
+<sub>如果 FreePPS 对你有帮助，欢迎点一个 ⭐</sub>
+</div>
