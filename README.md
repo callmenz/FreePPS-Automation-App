@@ -6,6 +6,16 @@
 
 App 在本地保存和同步配置。**模块负责识别地点、调度任务和写入充电节点**，同步成功后不需要保持 App 在前台。未安装模块或 Root 不可用时，仍可编辑本地配置。
 
+## 界面预览
+
+下图是 **V11 重设计稿**，同时提供浅色与深色主题，覆盖首页、任务、地点、自动任务日志、设置和任务编辑等界面。设计稿中的 WiFi、地点、任务与日志均为演示数据。
+
+| 浅色主题 | 深色主题 |
+| :---: | :---: |
+| <a href="docs/images/ui-v11/FreePPS-UI-v11-redesign.png"><img src="docs/images/ui-v11/FreePPS-UI-v11-redesign.png" alt="FreePPS V11 界面设计稿：浅色主题" width="420"></a> | <a href="docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.png"><img src="docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.png" alt="FreePPS V11 界面设计稿：深色主题" width="420"></a> |
+
+点击图片可查看原图。矢量源文件：[浅色主题 SVG](docs/images/ui-v11/FreePPS-UI-v11-redesign.svg) · [深色主题 SVG](docs/images/ui-v11/FreePPS-UI-v11-redesign-dark.svg)。
+
 ## 项目目标
 
 - **自动化 PPS 开关**：支持定时、连接 WiFi、断开 WiFi 三类触发方式，可组合“时间 + 地点”条件。

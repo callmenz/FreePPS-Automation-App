@@ -1,0 +1,815 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="2440" viewBox="0 0 1440 2440">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.30"/>
+    </filter>
+    <linearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#173322"/>
+      <stop offset="1" stop-color="#1F412C"/>
+    </linearGradient>
+    <style>
+      .t { font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+      .m { font-family: "Cascadia Mono", Consolas, monospace; }
+      .pageTitle { font-family: "Microsoft YaHei", sans-serif; font-size: 26px; font-weight: 700; fill: #ECEDEF; }
+      .subTitle { font-family: "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; fill: #ECEDEF; }
+      .cardTitle { font-family: "Microsoft YaHei", sans-serif; font-size: 15px; font-weight: 600; fill: #ECEDEF; }
+      .body { font-family: "Microsoft YaHei", sans-serif; font-size: 14px; fill: #ECEDEF; }
+      .sec { font-family: "Microsoft YaHei", sans-serif; font-size: 12px; font-weight: 500; fill: #9BA3AD; }
+      .small { font-family: "Microsoft YaHei", sans-serif; font-size: 12px; fill: #9BA3AD; }
+      .cap { font-family: "Microsoft YaHei", sans-serif; font-size: 11px; fill: #9BA3AD; }
+      .tiny { font-family: "Microsoft YaHei", sans-serif; font-size: 10.5px; fill: #9BA3AD; }
+      .blue { fill: #4C8DFF; }
+      .green { fill: #6FD98E; }
+      .red { fill: #FF8A8A; }
+      .amber { fill: #FFC46B; }
+      .gray { fill: #7C848E; }
+      .ic { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .icThin { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+      .card { fill: #1E2227; stroke: #2C3138; }
+      .divider { stroke: #2C3138; stroke-width: 1; }
+      .pillGreen { fill: #1D3A29; }
+      .pillBlue { fill: #1E3352; }
+      .pillAmber { fill: #3A2C16; }
+      .chipBg { fill: #2A2F36; }
+      .navLine { stroke: #2C3138; stroke-width: 1; }
+      .navLabel { font-family: "Microsoft YaHei", sans-serif; font-size: 10.5px; fill: #7C848E; }
+      .navLabelOn { font-family: "Microsoft YaHei", sans-serif; font-size: 10.5px; font-weight: 600; fill: #4C8DFF; }
+      .btnText { font-family: "Microsoft YaHei", sans-serif; font-size: 13px; font-weight: 600; fill: #FFFFFF; }
+      .btnTextBlue { font-family: "Microsoft YaHei", sans-serif; font-size: 12.5px; font-weight: 600; fill: #4C8DFF; }
+    </style>
+
+    <!-- 24x24 line icons -->
+    <g id="i-bell">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>
+      <path d="M10.3 21a2 2 0 0 0 3.4 0"/>
+    </g>
+    <g id="i-shield">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      <path d="M9 12l2 2 4-4"/>
+    </g>
+    <g id="i-refresh">
+      <path d="M23 4v6h-6"/>
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+    </g>
+    <g id="i-clock">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3 2"/>
+    </g>
+    <g id="i-plus">
+      <path d="M12 5v14M5 12h14"/>
+    </g>
+    <g id="i-chevron-right">
+      <path d="M9 6l6 6-6 6"/>
+    </g>
+    <g id="i-chevron-down">
+      <path d="M6 9l6 6 6-6"/>
+    </g>
+    <g id="i-chevron-up">
+      <path d="M6 15l6-6 6 6"/>
+    </g>
+    <g id="i-check">
+      <path d="M5 12l5 5L20 7"/>
+    </g>
+    <g id="i-export">
+      <path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>
+    </g>
+    <g id="i-tile">
+      <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+      <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+      <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+      <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+    </g>
+    <g id="i-wifi">
+      <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+      <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+      <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="i-home">
+      <path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>
+    </g>
+    <g id="i-settings">
+      <path d="M4 6h16M4 12h16M4 18h16"/>
+      <circle cx="9" cy="6" r="2" fill="#181B1F"/>
+      <circle cx="15" cy="12" r="2" fill="#181B1F"/>
+      <circle cx="11" cy="18" r="2" fill="#181B1F"/>
+    </g>
+    <g id="i-arrow-left">
+      <path d="M19 12H5M12 19l-7-7 7-7"/>
+    </g>
+  </defs>
+
+  <!-- canvas -->
+  <rect width="1440" height="2040" fill="#0B0D10"/>
+  <text x="60" y="48" class="t" font-size="26" font-weight="700" fill="#ECEDEF">FreePPS · 界面设计稿 v11（暗色模式）</text>
+  <text x="60" y="74" class="t" font-size="13" fill="#9BA3AD">Miuix 深色语义色；示例数据：OfficeWiFi / 公司 · 3 个任务 · 2026-11-18 日志 · 暗色主题</text>
+  <text x="1380" y="48" class="t" font-size="12" fill="#7C848E" text-anchor="end">改版要点：主操作按钮化 · 压缩层级 · 统一 token · 保留既有约定</text>
+
+  <!-- ============================================================ -->
+  <!-- ① 首页 -->
+  <!-- ============================================================ -->
+  <g transform="translate(110,100)">
+    <rect x="0" y="0" width="380" height="820" rx="38" fill="#1A1E23" stroke="#2E343C" stroke-width="1.5" filter="url(#shadow)"/>
+    <rect x="6" y="6" width="368" height="808" rx="32" fill="#121417"/>
+
+    <!-- status bar -->
+    <text x="30" y="31" class="t" font-size="11" font-weight="600" fill="#ECEDEF">9:41</text>
+    <g color="#ECEDEF" class="icThin" transform="translate(318,18) scale(0.72)">
+      <use href="#i-wifi"/>
+    </g>
+    <rect x="342" y="20" width="20" height="10" rx="2.5" fill="none" stroke="#ECEDEF" stroke-width="1.3"/>
+    <rect x="344" y="22" width="14" height="6" rx="1.2" fill="#ECEDEF"/>
+
+    <!-- title + top refresh -->
+    <text x="24" y="78" class="pageTitle">FreePPS</text>
+    <circle cx="342" cy="66" r="16" fill="#1E2227" stroke="#2C3138"/>
+    <g color="#4C8DFF" class="ic" transform="translate(334,58) scale(0.67)">
+      <use href="#i-refresh"/>
+    </g>
+
+    <!-- hero card -->
+    <rect x="24" y="98" width="332" height="164" rx="22" fill="url(#heroGrad)" stroke="#2A5A3B"/>
+    <circle cx="310" cy="182" r="44" fill="none" stroke="#6FD98E" stroke-width="8" opacity="0.20"/>
+    <path d="M291 183 l13 13 l25 -29" fill="none" stroke="#6FD98E" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.38"/>
+    <rect x="42" y="112" width="120" height="24" rx="12" fill="#FFFFFF" opacity="0.12"/>
+    <circle cx="56" cy="124" r="3.5" fill="#6FD98E"/>
+    <text x="65" y="128" class="t" font-size="11" font-weight="700" fill="#8BE3A2">PPS 状态正常</text>
+    <text x="42" y="168" class="t" font-size="24" font-weight="700" fill="#ECEDEF">已锁定 PPS</text>
+    <text x="42" y="190" class="small" fill="#A8C7B3">由 FreePPS 模块实时反馈</text>
+    <text x="42" y="208" class="cap" fill="#8FAE9B">自动任务按 WiFi 事件与本地时间触发</text>
+    <rect x="42" y="214" width="140" height="40" rx="13" fill="#244A34" stroke="#4F8E67" filter="url(#softShadow)"/>
+    <rect x="74" y="228" width="4" height="12" rx="2" fill="#D6F2DF"/>
+    <rect x="82" y="228" width="4" height="12" rx="2" fill="#D6F2DF"/>
+    <text x="94" y="239" class="t" font-size="13.5" font-weight="600" fill="#D6F2DF">暂停 PPS</text>
+
+    <!-- permissions -->
+    <text x="24" y="288" class="sec">权限状态</text>
+    <rect x="24" y="298" width="332" height="124" rx="16" class="card"/>
+    <g color="#9BA3AD" class="ic" transform="translate(40,310) scale(0.83)">
+      <use href="#i-bell"/>
+    </g>
+    <text x="72" y="318" class="t" font-size="14.5" font-weight="600" fill="#ECEDEF">通知权限</text>
+    <text x="72" y="336" class="cap">用于显示 PPS 状态通知</text>
+    <rect x="294" y="306" width="50" height="22" rx="11" class="pillGreen"/>
+    <text x="319" y="321" class="t" font-size="10.5" font-weight="600" fill="#8BE3A2" text-anchor="middle">已授予</text>
+    <line x1="40" y1="350" x2="340" y2="350" class="divider"/>
+    <g color="#9BA3AD" class="ic" transform="translate(40,358) scale(0.83)">
+      <use href="#i-shield"/>
+    </g>
+    <text x="72" y="366" class="t" font-size="14.5" font-weight="600" fill="#ECEDEF">Root 权限</text>
+    <text x="72" y="384" class="cap">用于执行 PPS 切换脚本</text>
+    <rect x="294" y="354" width="50" height="22" rx="11" class="pillGreen"/>
+    <text x="319" y="369" class="t" font-size="10.5" font-weight="600" fill="#8BE3A2" text-anchor="middle">已启用</text>
+
+    <!-- usage collapsed -->
+    <text x="24" y="450" class="sec">使用说明</text>
+    <rect x="24" y="460" width="332" height="52" rx="16" class="card"/>
+    <g color="#9BA3AD" class="ic" transform="translate(38,474) scale(0.83)">
+      <use href="#i-tile"/>
+    </g>
+    <text x="70" y="484" class="t" font-size="14" font-weight="600" fill="#ECEDEF">快捷磁贴与状态通知</text>
+    <text x="70" y="501" class="cap">在控制中心添加磁贴，点按即可切换</text>
+    <g color="#7C848E" class="ic" transform="translate(330,477) scale(0.72)">
+      <use href="#i-chevron-down"/>
+    </g>
+
+    <!-- bottom nav -->
+    <rect x="6" y="748" width="368" height="66" fill="#181B1F"/>
+    <line x1="6" y1="748" x2="374" y2="748" class="navLine"/>
+    <g color="#4C8DFF" class="ic" transform="translate(41,760) scale(0.92)">
+      <use href="#i-home"/>
+    </g>
+    <text x="52" y="799" class="navLabelOn" text-anchor="middle">首页</text>
+    <g color="#7C848E" class="ic" transform="translate(133,760) scale(0.92)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="144" y="799" class="navLabel" text-anchor="middle">任务</text>
+    <g color="#7C848E" class="ic" transform="translate(225,760) scale(0.92)">
+      <use href="#i-wifi"/>
+    </g>
+    <text x="236" y="799" class="navLabel" text-anchor="middle">地点</text>
+    <g color="#7C848E" class="ic" transform="translate(317,760) scale(0.92)">
+      <use href="#i-settings"/>
+    </g>
+    <text x="328" y="799" class="navLabel" text-anchor="middle">设置</text>
+  </g>
+  <text x="110" y="944" class="t" font-size="12" font-weight="700" fill="#D5DAE0">① 首页：Hero 压缩为主按钮卡；权限行可操作；刷新收进顶栏</text>
+
+  <!-- ============================================================ -->
+  <!-- ② 任务 -->
+  <!-- ============================================================ -->
+  <g transform="translate(530,100)">
+    <rect x="0" y="0" width="380" height="820" rx="38" fill="#1A1E23" stroke="#2E343C" stroke-width="1.5" filter="url(#shadow)"/>
+    <rect x="6" y="6" width="368" height="808" rx="32" fill="#121417"/>
+
+    <text x="30" y="31" class="t" font-size="11" font-weight="600" fill="#ECEDEF">9:41</text>
+    <g color="#ECEDEF" class="icThin" transform="translate(318,18) scale(0.72)">
+      <use href="#i-wifi"/>
+    </g>
+    <rect x="342" y="20" width="20" height="10" rx="2.5" fill="none" stroke="#ECEDEF" stroke-width="1.3"/>
+    <rect x="344" y="22" width="14" height="6" rx="1.2" fill="#ECEDEF"/>
+
+    <text x="24" y="78" class="pageTitle">自动任务</text>
+    <circle cx="342" cy="66" r="16" fill="#1E2227" stroke="#2C3138"/>
+    <g color="#4C8DFF" class="ic" transform="translate(334,58) scale(0.67)">
+      <use href="#i-plus"/>
+    </g>
+
+    <text x="24" y="112" class="small">3 个任务 · 3 个已启用</text>
+
+    <!-- task 1 -->
+    <rect x="24" y="126" width="332" height="68" rx="16" class="card"/>
+    <rect x="38" y="144" width="32" height="32" rx="10" class="pillBlue"/>
+    <g color="#4C8DFF" class="ic" transform="translate(45,151) scale(0.75)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="82" y="158" class="cardTitle">上班</text>
+    <text x="82" y="178" class="small">周一至周五 08:35 · 在公司 · 锁定 PPS</text>
+    <rect x="300" y="150" width="48" height="28" rx="14" fill="#4C8DFF"/>
+    <circle cx="334" cy="164" r="11" fill="#FFFFFF"/>
+
+    <!-- task 2 -->
+    <rect x="24" y="204" width="332" height="68" rx="16" class="card"/>
+    <rect x="38" y="222" width="32" height="32" rx="10" class="pillBlue"/>
+    <g color="#4C8DFF" class="ic" transform="translate(45,229) scale(0.75)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="82" y="236" class="cardTitle">回家</text>
+    <text x="82" y="256" class="small">每天 18:20 · 在家 · 暂停 PPS</text>
+    <rect x="300" y="228" width="48" height="28" rx="14" fill="#4C8DFF"/>
+    <circle cx="334" cy="242" r="11" fill="#FFFFFF"/>
+
+    <!-- task 3 -->
+    <rect x="24" y="282" width="332" height="68" rx="16" class="card"/>
+    <rect x="38" y="300" width="32" height="32" rx="10" class="chipBg"/>
+    <g color="#7C848E" class="ic" transform="translate(45,307) scale(0.75)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="82" y="314" class="cardTitle">午休</text>
+    <text x="82" y="334" class="small">每天 12:10 · 在公司 · 锁定 PPS</text>
+    <rect x="300" y="306" width="48" height="28" rx="14" fill="#4C8DFF"/>
+    <circle cx="334" cy="320" r="11" fill="#FFFFFF"/>
+
+    <!-- recent -->
+    <text x="24" y="382" class="sec">最近执行</text>
+    <text x="356" y="382" class="tiny" text-anchor="end">共 10 条</text>
+    <rect x="24" y="392" width="332" height="326" rx="16" class="card"/>
+
+    <!-- group 11-18 -->
+    <text x="40" y="414" class="t" font-size="10.5" font-weight="700" fill="#7C848E">11-18</text>
+    <rect x="40" y="424" width="3" height="28" rx="1.5" fill="#7C848E"/>
+    <text x="52" y="434" class="m" font-size="10.5" fill="#9BA3AD">08:35:01</text>
+    <text x="112" y="434" class="t" font-size="10.5" font-weight="700" fill="#7C848E">已跳过</text>
+    <text x="156" y="434" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF">上班</text>
+    <text x="52" y="450" class="cap">定时 · 锁定 PPS · 状态已相同</text>
+
+    <!-- group 11-17 -->
+    <text x="40" y="474" class="t" font-size="10.5" font-weight="700" fill="#7C848E">11-17</text>
+    <rect x="40" y="482" width="3" height="28" rx="1.5" fill="#7C848E"/>
+    <text x="52" y="492" class="m" font-size="10.5" fill="#9BA3AD">12:10:01</text>
+    <text x="112" y="492" class="t" font-size="10.5" font-weight="700" fill="#7C848E">已跳过</text>
+    <text x="156" y="492" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF">午休</text>
+    <text x="52" y="508" class="cap">定时 · 锁定 PPS · 状态已相同</text>
+    <rect x="40" y="520" width="3" height="28" rx="1.5" fill="#6FD98E"/>
+    <text x="52" y="530" class="m" font-size="10.5" fill="#9BA3AD">08:35:01</text>
+    <text x="112" y="530" class="t" font-size="10.5" font-weight="700" fill="#6FD98E">已执行</text>
+    <text x="156" y="530" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF">上班</text>
+    <text x="52" y="546" class="cap">定时 · 锁定 PPS</text>
+
+    <!-- group 11-16 -->
+    <text x="40" y="574" class="t" font-size="10.5" font-weight="700" fill="#7C848E">11-16</text>
+    <rect x="40" y="582" width="3" height="28" rx="1.5" fill="#6FD98E"/>
+    <text x="52" y="592" class="m" font-size="10.5" fill="#9BA3AD">18:20:02</text>
+    <text x="112" y="592" class="t" font-size="10.5" font-weight="700" fill="#6FD98E">已执行</text>
+    <text x="156" y="592" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF">回家</text>
+    <text x="52" y="608" class="cap">定时 · 暂停 PPS</text>
+    <rect x="40" y="620" width="3" height="28" rx="1.5" fill="#7C848E"/>
+    <text x="52" y="630" class="m" font-size="10.5" fill="#9BA3AD">12:10:01</text>
+    <text x="112" y="630" class="t" font-size="10.5" font-weight="700" fill="#7C848E">已跳过</text>
+    <text x="156" y="630" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF">午休</text>
+    <text x="52" y="646" class="cap">定时 · 锁定 PPS · 状态已相同</text>
+
+    <!-- link -->
+    <text x="40" y="688" class="btnTextBlue">查看全部日志（按天）</text>
+    <g color="#4C8DFF" class="ic" transform="translate(184,675) scale(0.62)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <!-- bottom nav -->
+    <rect x="6" y="748" width="368" height="66" fill="#181B1F"/>
+    <line x1="6" y1="748" x2="374" y2="748" class="navLine"/>
+    <g color="#7C848E" class="ic" transform="translate(41,760) scale(0.92)">
+      <use href="#i-home"/>
+    </g>
+    <text x="52" y="799" class="navLabel" text-anchor="middle">首页</text>
+    <g color="#4C8DFF" class="ic" transform="translate(133,760) scale(0.92)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="144" y="799" class="navLabelOn" text-anchor="middle">任务</text>
+    <g color="#7C848E" class="ic" transform="translate(225,760) scale(0.92)">
+      <use href="#i-wifi"/>
+    </g>
+    <text x="236" y="799" class="navLabel" text-anchor="middle">地点</text>
+    <g color="#7C848E" class="ic" transform="translate(317,760) scale(0.92)">
+      <use href="#i-settings"/>
+    </g>
+    <text x="328" y="799" class="navLabel" text-anchor="middle">设置</text>
+  </g>
+  <text x="530" y="944" class="t" font-size="12" font-weight="700" fill="#D5DAE0">② 任务：一行统计；最近执行按日期分组（保留跨日期 10 条）</text>
+
+  <!-- ============================================================ -->
+  <!-- ③ 地点 -->
+  <!-- ============================================================ -->
+  <g transform="translate(950,100)">
+    <rect x="0" y="0" width="380" height="820" rx="38" fill="#1A1E23" stroke="#2E343C" stroke-width="1.5" filter="url(#shadow)"/>
+    <rect x="6" y="6" width="368" height="808" rx="32" fill="#121417"/>
+
+    <text x="30" y="31" class="t" font-size="11" font-weight="600" fill="#ECEDEF">9:41</text>
+    <g color="#ECEDEF" class="icThin" transform="translate(318,18) scale(0.72)">
+      <use href="#i-wifi"/>
+    </g>
+    <rect x="342" y="20" width="20" height="10" rx="2.5" fill="none" stroke="#ECEDEF" stroke-width="1.3"/>
+    <rect x="344" y="22" width="14" height="6" rx="1.2" fill="#ECEDEF"/>
+
+    <text x="24" y="78" class="pageTitle">地点</text>
+    <circle cx="342" cy="66" r="16" fill="#1E2227" stroke="#2C3138"/>
+    <g color="#4C8DFF" class="ic" transform="translate(334,58) scale(0.67)">
+      <use href="#i-plus"/>
+    </g>
+
+    <!-- current connection -->
+    <rect x="24" y="98" width="332" height="156" rx="18" class="card"/>
+    <circle cx="42" cy="122" r="4" fill="#6FD98E"/>
+    <text x="52" y="126" class="t" font-size="11.5" font-weight="700" fill="#8BE3A2">已连接</text>
+    <circle cx="334" cy="122" r="15" class="pillBlue"/>
+    <g color="#4C8DFF" class="ic" transform="translate(327,115) scale(0.6)">
+      <use href="#i-refresh"/>
+    </g>
+    <text x="40" y="162" class="t" font-size="21" font-weight="700" fill="#ECEDEF">OfficeWiFi</text>
+    <rect x="160" y="144" width="40" height="20" rx="10" class="pillBlue"/>
+    <text x="180" y="158" class="t" font-size="10.5" font-weight="600" fill="#7DB3FF" text-anchor="middle">公司</text>
+    <text x="40" y="184" class="m" font-size="11.5" fill="#9BA3AD">BSSID 02:1A:2B:3C:4D:5E</text>
+    <rect x="40" y="200" width="204" height="40" rx="12" fill="#4C8DFF"/>
+    <text x="142" y="225" class="t" font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="middle">用当前 WiFi 新建地点</text>
+
+    <!-- places -->
+    <text x="24" y="282" class="sec">我的地点</text>
+    <text x="356" y="282" class="tiny" text-anchor="end">2 个</text>
+
+    <rect x="24" y="292" width="332" height="74" rx="16" class="card"/>
+    <text x="40" y="322" class="cardTitle">家</text>
+    <text x="40" y="342" class="small">MyHome · 2 个 BSSID</text>
+    <rect x="244" y="308" width="78" height="20" rx="10" class="pillGreen"/>
+    <text x="283" y="322" class="t" font-size="10.5" font-weight="600" fill="#8BE3A2" text-anchor="middle">SSID + BSSID</text>
+    <g color="#7C848E" class="ic" transform="translate(332,314) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <rect x="24" y="376" width="332" height="74" rx="16" class="card"/>
+    <text x="40" y="406" class="cardTitle">公司</text>
+    <text x="40" y="426" class="small">OfficeWiFi · 1 个 BSSID</text>
+    <rect x="244" y="392" width="78" height="20" rx="10" class="pillAmber"/>
+    <text x="283" y="406" class="t" font-size="10.5" font-weight="600" fill="#FFC46B" text-anchor="middle">仅按 SSID</text>
+    <g color="#7C848E" class="ic" transform="translate(332,398) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <!-- info collapsed -->
+    <rect x="24" y="470" width="332" height="52" rx="16" class="card"/>
+    <g color="#9BA3AD" class="ic" transform="translate(38,484) scale(0.83)">
+      <use href="#i-wifi"/>
+    </g>
+    <text x="70" y="494" class="t" font-size="14" font-weight="600" fill="#ECEDEF">地点通过 WiFi 识别</text>
+    <text x="70" y="511" class="cap">无需定位权限，识别在本机完成</text>
+    <g color="#7C848E" class="ic" transform="translate(330,487) scale(0.72)">
+      <use href="#i-chevron-down"/>
+    </g>
+
+    <!-- bottom nav -->
+    <rect x="6" y="748" width="368" height="66" fill="#181B1F"/>
+    <line x1="6" y1="748" x2="374" y2="748" class="navLine"/>
+    <g color="#7C848E" class="ic" transform="translate(41,760) scale(0.92)">
+      <use href="#i-home"/>
+    </g>
+    <text x="52" y="799" class="navLabel" text-anchor="middle">首页</text>
+    <g color="#7C848E" class="ic" transform="translate(133,760) scale(0.92)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="144" y="799" class="navLabel" text-anchor="middle">任务</text>
+    <g color="#4C8DFF" class="ic" transform="translate(225,760) scale(0.92)">
+      <use href="#i-wifi"/>
+    </g>
+    <text x="236" y="799" class="navLabelOn" text-anchor="middle">地点</text>
+    <g color="#7C848E" class="ic" transform="translate(317,760) scale(0.92)">
+      <use href="#i-settings"/>
+    </g>
+    <text x="328" y="799" class="navLabel" text-anchor="middle">设置</text>
+  </g>
+  <text x="950" y="944" class="t" font-size="12" font-weight="700" fill="#D5DAE0">③ 地点：当前连接卡主按钮化；地点卡固定箭头 + 策略标签</text>
+
+  <!-- ============================================================ -->
+  <!-- ④ 日志 -->
+  <!-- ============================================================ -->
+  <g transform="translate(110,970)">
+    <rect x="0" y="0" width="380" height="820" rx="38" fill="#1A1E23" stroke="#2E343C" stroke-width="1.5" filter="url(#shadow)"/>
+    <rect x="6" y="6" width="368" height="808" rx="32" fill="#121417"/>
+
+    <text x="30" y="31" class="t" font-size="11" font-weight="600" fill="#ECEDEF">9:41</text>
+    <g color="#ECEDEF" class="icThin" transform="translate(318,18) scale(0.72)">
+      <use href="#i-wifi"/>
+    </g>
+    <rect x="342" y="20" width="20" height="10" rx="2.5" fill="none" stroke="#ECEDEF" stroke-width="1.3"/>
+    <rect x="344" y="22" width="14" height="6" rx="1.2" fill="#ECEDEF"/>
+
+    <!-- subpage top bar -->
+    <g color="#ECEDEF" class="ic" transform="translate(24,58) scale(0.83)">
+      <use href="#i-arrow-left"/>
+    </g>
+    <text x="54" y="78" class="subTitle">自动任务日志</text>
+    <circle cx="316" cy="68" r="16" fill="#1E2227" stroke="#2C3138"/>
+    <g color="#4C8DFF" class="ic" transform="translate(308,60) scale(0.67)">
+      <use href="#i-export"/>
+    </g>
+    <circle cx="348" cy="68" r="16" fill="#1E2227" stroke="#2C3138"/>
+    <g color="#4C8DFF" class="ic" transform="translate(340,60) scale(0.67)">
+      <use href="#i-refresh"/>
+    </g>
+
+    <!-- listener compact -->
+    <rect x="24" y="96" width="332" height="64" rx="16" class="card"/>
+    <circle cx="40" cy="118" r="4" fill="#6FD98E"/>
+    <text x="52" y="123" class="t" font-size="13.5" font-weight="600" fill="#ECEDEF">事件监听运行中</text>
+    <text x="344" y="123" class="m" font-size="10.5" fill="#9BA3AD" text-anchor="end">最近事件 08:44:30</text>
+    <text x="52" y="143" class="cap">当前 WiFi：OfficeWiFi · BSSID …4D:5E</text>
+
+    <!-- tabs -->
+    <rect x="24" y="172" width="332" height="36" rx="12" fill="#2A2F36"/>
+    <rect x="27" y="175" width="160" height="30" rx="9" fill="#3A414A"/>
+    <text x="107" y="195" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF" text-anchor="middle">执行历史 1</text>
+    <text x="271" y="195" class="t" font-size="12.5" fill="#9BA3AD" text-anchor="middle">WiFi 事件 32</text>
+
+    <!-- date strip -->
+    <text x="24" y="226" class="cap">最近 7 天</text>
+    <text x="356" y="226" class="t" font-size="12" fill="#4C8DFF" text-anchor="end">管理</text>
+
+    <!-- chips -->
+    <g>
+      <rect x="24" y="236" width="44" height="62" rx="12" fill="#1E2227" stroke="#2F353D"/>
+      <text x="46" y="253" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">四</text>
+      <text x="46" y="274" class="t" font-size="16" font-weight="700" fill="#ECEDEF" text-anchor="middle">12</text>
+      <text x="46" y="290" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">12 条</text>
+
+      <rect x="72" y="236" width="44" height="62" rx="12" fill="#1E2227" stroke="#2F353D"/>
+      <text x="94" y="253" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">五</text>
+      <text x="94" y="274" class="t" font-size="16" font-weight="700" fill="#ECEDEF" text-anchor="middle">13</text>
+      <text x="94" y="290" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">28 条</text>
+
+      <rect x="120" y="236" width="44" height="62" rx="12" fill="#1E2227" stroke="#2F353D"/>
+      <text x="142" y="253" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">六</text>
+      <text x="142" y="274" class="t" font-size="16" font-weight="700" fill="#ECEDEF" text-anchor="middle">14</text>
+      <text x="142" y="290" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">14 条</text>
+
+      <rect x="168" y="236" width="44" height="62" rx="12" fill="#1E2227" stroke="#2F353D"/>
+      <text x="190" y="253" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">日</text>
+      <text x="190" y="274" class="t" font-size="16" font-weight="700" fill="#ECEDEF" text-anchor="middle">15</text>
+      <text x="190" y="290" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">9 条</text>
+
+      <rect x="216" y="236" width="44" height="62" rx="12" fill="#1E2227" stroke="#2F353D"/>
+      <text x="238" y="253" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">一</text>
+      <text x="238" y="274" class="t" font-size="16" font-weight="700" fill="#ECEDEF" text-anchor="middle">16</text>
+      <text x="238" y="290" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">46 条</text>
+
+      <rect x="264" y="236" width="44" height="62" rx="12" fill="#1E2227" stroke="#2F353D"/>
+      <text x="286" y="253" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">二</text>
+      <text x="286" y="274" class="t" font-size="16" font-weight="700" fill="#ECEDEF" text-anchor="middle">17</text>
+      <text x="286" y="290" class="t" font-size="9.5" fill="#9BA3AD" text-anchor="middle">21 条</text>
+
+      <rect x="312" y="236" width="44" height="62" rx="12" fill="#4C8DFF"/>
+      <text x="334" y="253" class="t" font-size="9.5" fill="#FFFFFF" text-anchor="middle">今天</text>
+      <text x="334" y="274" class="t" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">18</text>
+      <text x="334" y="290" class="t" font-size="9.5" fill="#FFFFFF" text-anchor="middle">33 条</text>
+    </g>
+
+    <!-- summary row -->
+    <text x="24" y="320" class="t" font-size="12" fill="#D5DAE0">11 月 18 日 周三 · 共 33 条</text>
+    <text x="356" y="320" class="cap" text-anchor="end">6 项会话</text>
+
+    <!-- expanded session -->
+    <rect x="24" y="332" width="332" height="212" rx="16" class="card"/>
+    <rect x="28" y="344" width="4" height="188" rx="2" fill="#6FD98E"/>
+    <text x="42" y="360" class="cardTitle">OfficeWiFi</text>
+    <rect x="128" y="346" width="40" height="20" rx="10" class="pillBlue"/>
+    <text x="148" y="360" class="t" font-size="10.5" font-weight="600" fill="#7DB3FF" text-anchor="middle">公司</text>
+    <g color="#7C848E" class="ic" transform="translate(330,347) scale(0.72)">
+      <use href="#i-chevron-down"/>
+    </g>
+    <text x="42" y="382" class="m" font-size="11.5" fill="#9BA3AD">08:30:48 连接 → 08:44:30 断开</text>
+    <text x="42" y="400" class="cap">13 分钟 · 漫游 3 次 · 无动作</text>
+    <line x1="42" y1="412" x2="340" y2="412" class="divider"/>
+
+    <text x="42" y="430" class="m" font-size="10.5" fill="#9BA3AD">08:30:48</text>
+    <text x="102" y="430" class="t" font-size="10.5" font-weight="700" fill="#6FD98E">连接</text>
+    <text x="146" y="430" class="m" font-size="10.5" fill="#9BA3AD">…4D:5E</text>
+
+    <text x="42" y="448" class="m" font-size="10.5" fill="#9BA3AD">08:40:14</text>
+    <text x="102" y="448" class="t" font-size="10.5" font-weight="700" fill="#7DB3FF">漫游</text>
+    <text x="146" y="448" class="m" font-size="10.5" fill="#9BA3AD">…4D:5F</text>
+
+    <text x="42" y="466" class="m" font-size="10.5" fill="#9BA3AD">08:40:35</text>
+    <text x="102" y="466" class="t" font-size="10.5" font-weight="700" fill="#7DB3FF">漫游</text>
+    <text x="146" y="466" class="m" font-size="10.5" fill="#9BA3AD">…4D:5E</text>
+
+    <text x="42" y="484" class="m" font-size="10.5" fill="#9BA3AD">08:44:14</text>
+    <text x="102" y="484" class="t" font-size="10.5" font-weight="700" fill="#7DB3FF">漫游</text>
+    <text x="146" y="484" class="m" font-size="10.5" fill="#9BA3AD">…4D:5F</text>
+
+    <text x="42" y="502" class="m" font-size="10.5" fill="#9BA3AD">08:44:30</text>
+    <text x="102" y="502" class="t" font-size="10.5" font-weight="700" fill="#7C848E">断开</text>
+    <text x="146" y="502" class="cap">地点 公司</text>
+
+    <text x="320" y="530" class="t" font-size="11" fill="#4C8DFF" text-anchor="end">收起</text>
+    <g color="#4C8DFF" class="ic" transform="translate(326,517) scale(0.52)">
+      <use href="#i-chevron-up"/>
+    </g>
+
+    <!-- collapsed session 2 -->
+    <rect x="24" y="554" width="332" height="84" rx="16" class="card"/>
+    <rect x="28" y="566" width="4" height="60" rx="2" fill="#6FD98E"/>
+    <text x="42" y="582" class="cardTitle">OfficeWiFi</text>
+    <rect x="128" y="568" width="40" height="20" rx="10" class="pillBlue"/>
+    <text x="148" y="582" class="t" font-size="10.5" font-weight="600" fill="#7DB3FF" text-anchor="middle">公司</text>
+    <g color="#7C848E" class="ic" transform="translate(330,569) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+    <text x="42" y="604" class="m" font-size="11.5" fill="#9BA3AD">08:02:16 连接 → 08:30:45 断开</text>
+    <text x="42" y="622" class="cap">28 分钟 · 漫游 16 次 · 无动作</text>
+
+    <!-- collapsed session 3 -->
+    <rect x="24" y="648" width="332" height="84" rx="16" class="card"/>
+    <rect x="28" y="660" width="4" height="60" rx="2" fill="#6FD98E"/>
+    <text x="42" y="676" class="cardTitle">CoffeeShop_5G</text>
+    <g color="#7C848E" class="ic" transform="translate(330,663) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+    <text x="42" y="698" class="m" font-size="11.5" fill="#9BA3AD">08:01:15 连接 → 08:02:03 断开</text>
+    <text x="42" y="716" class="cap">不到 1 分钟 · 漫游 1 次 · 无动作</text>
+  </g>
+  <text x="110" y="1814" class="t" font-size="12" font-weight="700" fill="#D5DAE0">④ 日志：子页标题 20sp；导出/刷新图标化；合并 7 天说明与当日汇总</text>
+
+  <!-- ============================================================ -->
+  <!-- ⑤ 设置 -->
+  <!-- ============================================================ -->
+  <g transform="translate(530,970)">
+    <rect x="0" y="0" width="380" height="820" rx="38" fill="#1A1E23" stroke="#2E343C" stroke-width="1.5" filter="url(#shadow)"/>
+    <rect x="6" y="6" width="368" height="808" rx="32" fill="#121417"/>
+
+    <text x="30" y="31" class="t" font-size="11" font-weight="600" fill="#ECEDEF">9:41</text>
+    <g color="#ECEDEF" class="icThin" transform="translate(318,18) scale(0.72)">
+      <use href="#i-wifi"/>
+    </g>
+    <rect x="342" y="20" width="20" height="10" rx="2.5" fill="none" stroke="#ECEDEF" stroke-width="1.3"/>
+    <rect x="344" y="22" width="14" height="6" rx="1.2" fill="#ECEDEF"/>
+
+    <text x="24" y="78" class="pageTitle">设置</text>
+
+    <!-- appearance -->
+    <text x="24" y="112" class="sec">外观</text>
+    <rect x="24" y="122" width="332" height="132" rx="16" class="card"/>
+    <text x="40" y="150" class="t" font-size="15" font-weight="600" fill="#ECEDEF">主题模式</text>
+    <text x="40" y="168" class="small">跟随系统时，随日夜自动切换</text>
+    <rect x="40" y="184" width="300" height="44" rx="12" class="chipBg"/>
+    <rect x="43" y="187" width="96" height="38" rx="9" fill="#3A414A"/>
+    <text x="92" y="211" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF" text-anchor="middle">跟随系统</text>
+    <text x="190" y="211" class="t" font-size="12.5" fill="#9BA3AD" text-anchor="middle">浅色</text>
+    <text x="288" y="211" class="t" font-size="12.5" fill="#9BA3AD" text-anchor="middle">深色</text>
+
+    <!-- notification -->
+    <text x="24" y="280" class="sec">通知</text>
+    <rect x="24" y="290" width="332" height="72" rx="16" class="card"/>
+    <text x="40" y="318" class="t" font-size="15" font-weight="600" fill="#ECEDEF">状态通知</text>
+    <text x="40" y="338" class="small">状态变化时显示通知</text>
+    <rect x="300" y="312" width="48" height="28" rx="14" fill="#4C8DFF"/>
+    <circle cx="334" cy="326" r="11" fill="#FFFFFF"/>
+
+    <!-- automation -->
+    <text x="24" y="388" class="sec">自动化</text>
+    <rect x="24" y="398" width="332" height="72" rx="16" class="card"/>
+    <text x="40" y="426" class="t" font-size="15" font-weight="600" fill="#ECEDEF">出差模式</text>
+    <text x="40" y="446" class="small">暂停全部自动任务，手动操作与磁贴仍可用</text>
+    <rect x="300" y="420" width="48" height="28" rx="14" fill="#3A4048"/>
+    <circle cx="314" cy="434" r="11" fill="#FFFFFF"/>
+
+    <!-- diagnostics -->
+    <text x="24" y="496" class="sec">诊断</text>
+    <rect x="24" y="506" width="332" height="64" rx="16" class="card"/>
+    <text x="40" y="530" class="t" font-size="15" font-weight="600" fill="#ECEDEF">自动任务日志</text>
+    <text x="40" y="548" class="small">WiFi 事件、执行记录与监听状态</text>
+    <g color="#7C848E" class="ic" transform="translate(332,525) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <!-- about -->
+    <text x="24" y="596" class="sec">关于</text>
+    <rect x="24" y="606" width="332" height="104" rx="16" class="card"/>
+    <text x="40" y="634" class="t" font-size="14.5" font-weight="500" fill="#ECEDEF">版本</text>
+    <text x="340" y="634" class="small" text-anchor="end">1.7.6</text>
+    <line x1="40" y1="646" x2="340" y2="646" class="divider"/>
+    <text x="40" y="672" class="t" font-size="14.5" font-weight="500" fill="#ECEDEF">关于 FreePPS</text>
+    <text x="40" y="690" class="small">作者、开源地址与许可证</text>
+    <g color="#7C848E" class="ic" transform="translate(332,664) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <!-- bottom nav -->
+    <rect x="6" y="748" width="368" height="66" fill="#181B1F"/>
+    <line x1="6" y1="748" x2="374" y2="748" class="navLine"/>
+    <g color="#7C848E" class="ic" transform="translate(41,760) scale(0.92)">
+      <use href="#i-home"/>
+    </g>
+    <text x="52" y="799" class="navLabel" text-anchor="middle">首页</text>
+    <g color="#7C848E" class="ic" transform="translate(133,760) scale(0.92)">
+      <use href="#i-clock"/>
+    </g>
+    <text x="144" y="799" class="navLabel" text-anchor="middle">任务</text>
+    <g color="#7C848E" class="ic" transform="translate(225,760) scale(0.92)">
+      <use href="#i-wifi"/>
+    </g>
+    <text x="236" y="799" class="navLabel" text-anchor="middle">地点</text>
+    <g color="#4C8DFF" class="ic" transform="translate(317,760) scale(0.92)">
+      <use href="#i-settings"/>
+    </g>
+    <text x="328" y="799" class="navLabelOn" text-anchor="middle">设置</text>
+  </g>
+  <text x="530" y="1814" class="t" font-size="12" font-weight="700" fill="#D5DAE0">⑤ 设置：主题分段控件 44dp 高；去掉重复页脚；行尾统一箭头</text>
+
+  <!-- ============================================================ -->
+  <!-- ⑥ 新建任务 -->
+  <!-- ============================================================ -->
+  <g transform="translate(950,970)">
+    <rect x="0" y="0" width="380" height="820" rx="38" fill="#1A1E23" stroke="#2E343C" stroke-width="1.5" filter="url(#shadow)"/>
+    <rect x="6" y="6" width="368" height="808" rx="32" fill="#121417"/>
+
+    <text x="30" y="31" class="t" font-size="11" font-weight="600" fill="#ECEDEF">9:41</text>
+    <g color="#ECEDEF" class="icThin" transform="translate(318,18) scale(0.72)">
+      <use href="#i-wifi"/>
+    </g>
+    <rect x="342" y="20" width="20" height="10" rx="2.5" fill="none" stroke="#ECEDEF" stroke-width="1.3"/>
+    <rect x="344" y="22" width="14" height="6" rx="1.2" fill="#ECEDEF"/>
+
+    <g color="#ECEDEF" class="ic" transform="translate(24,58) scale(0.83)">
+      <use href="#i-arrow-left"/>
+    </g>
+    <text x="54" y="78" class="subTitle">新建任务</text>
+
+    <text x="24" y="112" class="sec">任务名称</text>
+    <rect x="24" y="122" width="332" height="56" rx="14" class="card"/>
+    <text x="40" y="156" class="t" font-size="14" fill="#ECEDEF">晚上在家关闭</text>
+
+    <text x="24" y="204" class="sec">触发方式</text>
+    <rect x="24" y="214" width="332" height="38" rx="12" fill="#2A2F36"/>
+    <rect x="27" y="217" width="107" height="32" rx="9" fill="#3A414A"/>
+    <text x="81" y="238" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF" text-anchor="middle">定时</text>
+    <text x="190" y="238" class="t" font-size="12.5" fill="#9BA3AD" text-anchor="middle">连接 WiFi</text>
+    <text x="299" y="238" class="t" font-size="12.5" fill="#9BA3AD" text-anchor="middle">断开 WiFi</text>
+
+    <text x="24" y="278" class="sec">重复</text>
+    <rect x="24" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="44" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">一</text>
+    <rect x="70" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="90" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">二</text>
+    <rect x="116" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="136" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">三</text>
+    <rect x="162" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="182" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">四</text>
+    <rect x="208" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="228" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">五</text>
+    <rect x="254" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="274" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">六</text>
+    <rect x="300" y="288" width="40" height="40" rx="11" fill="#4C8DFF"/>
+    <text x="320" y="313" class="t" font-size="12" font-weight="600" fill="#FFFFFF" text-anchor="middle">日</text>
+
+    <text x="24" y="354" class="sec">时间</text>
+    <rect x="24" y="364" width="332" height="56" rx="14" class="card"/>
+    <text x="40" y="398" class="t" font-size="14.5" font-weight="500" fill="#ECEDEF">时间</text>
+    <text x="310" y="398" class="small" text-anchor="end">22:30</text>
+    <g color="#7C848E" class="ic" transform="translate(332,383) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <text x="24" y="446" class="sec">地点（可选）</text>
+    <rect x="24" y="456" width="332" height="56" rx="14" class="card"/>
+    <text x="40" y="490" class="t" font-size="14.5" font-weight="500" fill="#ECEDEF">地点</text>
+    <text x="304" y="490" class="small" text-anchor="end">家 · MyHome</text>
+    <g color="#7C848E" class="ic" transform="translate(332,475) scale(0.72)">
+      <use href="#i-chevron-right"/>
+    </g>
+
+    <text x="24" y="538" class="sec">执行动作</text>
+    <rect x="24" y="548" width="332" height="38" rx="12" fill="#2A2F36"/>
+    <rect x="190" y="551" width="160" height="32" rx="9" fill="#3A414A"/>
+    <text x="108" y="572" class="t" font-size="12.5" fill="#9BA3AD" text-anchor="middle">锁定 PPS</text>
+    <text x="270" y="572" class="t" font-size="12.5" font-weight="600" fill="#ECEDEF" text-anchor="middle">暂停 PPS</text>
+
+    <rect x="24" y="600" width="332" height="56" rx="14" class="card"/>
+    <text x="40" y="624" class="cap">选择「连接 WiFi / 断开 WiFi」时，地点为必填；</text>
+    <text x="40" y="642" class="cap">时间字段自动隐藏，不在该地点时本次任务跳过。</text>
+
+    <!-- sticky bottom save -->
+    <line x1="6" y1="710" x2="374" y2="710" class="navLine"/>
+    <rect x="6" y="710" width="368" height="104" fill="#121417"/>
+    <rect x="24" y="722" width="332" height="48" rx="14" fill="#4C8DFF"/>
+    <text x="190" y="752" class="t" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="middle">保存任务</text>
+  </g>
+  <text x="950" y="1814" class="t" font-size="12" font-weight="700" fill="#D5DAE0">⑥ 新建任务：吸底保存；星期 chip 40dp；时间/地点行尾箭头</text>
+
+  <!-- ============================================================ -->
+  <!-- 改版要点 -->
+  <!-- ============================================================ -->
+  <rect x="40" y="1850" width="1360" height="164" rx="20" class="card"/>
+  <text x="64" y="1884" class="t" font-size="15" font-weight="700" fill="#ECEDEF">改版要点</text>
+
+  <text x="64" y="1914" class="t" font-size="13" font-weight="700" fill="#D5DAE0">主操作按钮化</text>
+  <text x="64" y="1936" class="small">首页 / 地点页主操作改为 40–48dp 按钮；</text>
+  <text x="64" y="1954" class="small">刷新收进顶栏图标，去掉跳转箭头。</text>
+
+  <text x="400" y="1914" class="t" font-size="13" font-weight="700" fill="#D5DAE0">压缩层级</text>
+  <text x="400" y="1936" class="small">日志子页标题 20sp，导出 / 刷新图标化；</text>
+  <text x="400" y="1954" class="small">合并 7 天说明与当日汇总，去掉常驻提示。</text>
+
+  <text x="736" y="1914" class="t" font-size="13" font-weight="700" fill="#D5DAE0">统一设计 token</text>
+  <text x="736" y="1936" class="small">图标全部 LineGlyph；字号 11 / 12 / 14 / 15 / 20 / 26；</text>
+  <text x="736" y="1954" class="small">语义色亮暗两套，触控区 ≥48dp。</text>
+
+  <text x="1072" y="1914" class="t" font-size="13" font-weight="700" fill="#D5DAE0">保留既有约定</text>
+  <text x="1072" y="1936" class="small">大标题左对齐、二级标题贴卡片；</text>
+  <text x="1072" y="1954" class="small">最近执行 10 条、WiFi 手风琴、日志双入口。</text>
+
+  <!-- color tokens -->
+  <circle cx="70" cy="1986" r="6" fill="#6FD98E"/>
+  <text x="82" y="1990" class="tiny">success #6FD98E</text>
+  <circle cx="220" cy="1986" r="6" fill="#4C8DFF"/>
+  <text x="232" y="1990" class="tiny">primary #4C8DFF</text>
+  <circle cx="370" cy="1986" r="6" fill="#FFC46B"/>
+  <text x="382" y="1990" class="tiny">warning #FFC46B</text>
+  <circle cx="530" cy="1986" r="6" fill="#FF8A8A"/>
+  <text x="542" y="1990" class="tiny">danger #FF8A8A</text>
+  <circle cx="680" cy="1986" r="6" fill="#7C848E"/>
+  <text x="692" y="1990" class="tiny">neutral #7C848E</text>
+  <text x="1376" y="1990" class="tiny" text-anchor="end">暗色模式使用深色语义底，文字保持对比度</text>
+
+
+  <!-- ============ 首页状态模块 · 状态机与防闪烁设计（暗色） ============ -->
+  <rect x="40" y="2038" width="1360" height="376" rx="20" class="card"/>
+  <text x="64" y="2072" class="t" font-size="15" font-weight="700" fill="#ECEDEF">首页状态显示 · 状态机与防闪烁设计</text>
+  <text x="64" y="2096" class="t" font-size="12" fill="#9BA3AD">冷启动先显示缓存状态；无缓存时进入中性「检测中」，绝不闪红叉；读取完成后原子替换</text>
+
+    <rect x="64" y="2112" width="310" height="150" rx="18" fill="#173322" stroke="#2A5A3B"/>
+    <rect x="80" y="2126" width="112" height="20" rx="10" fill="#FFFFFF"/>
+    <circle cx="92" cy="2136" r="3.5" fill="#6FD98E"/>
+    <text x="101" y="2140" class="t" font-size="10" font-weight="700" fill="#8BE3A2">PPS 状态正常</text>
+    <text x="80" y="2170" class="t" font-size="18" font-weight="700" fill="#ECEDEF">已锁定 PPS</text>
+    <text x="80" y="2190" class="t" font-size="10" fill="#9BA3AD">由模块实时反馈</text>
+    <g color="#6FD98E" class="ic" transform="translate(312,2146) scale(0.85)"><use href="#i-check"/></g>
+    <rect x="80" y="2206" width="124" height="34" rx="11" fill="#244A34" stroke="#4F8E67"/>
+    <text x="142" y="2228" class="t" font-size="11" font-weight="600" fill="#D6F2DF" text-anchor="middle">暂停 PPS</text>
+    <text x="64" y="2282" class="t" font-size="11" font-weight="700" fill="#D5DAE0">① 已锁定（缓存命中 / 读取完成）</text>
+    <rect x="392" y="2112" width="310" height="150" rx="18" fill="#2A2F36" stroke="#3A4048"/>
+    <rect x="408" y="2126" width="112" height="20" rx="10" fill="#FFFFFF"/>
+    <circle cx="420" cy="2136" r="3.5" fill="#7C848E"/>
+    <text x="429" y="2140" class="t" font-size="10" font-weight="700" fill="#9BA3AD">正在确认状态</text>
+    <text x="408" y="2170" class="t" font-size="18" font-weight="700" fill="#ECEDEF">检测中…</text>
+    <text x="408" y="2190" class="t" font-size="10" fill="#7C848E">正在读取 PPS 状态</text>
+    <g color="#7C848E" class="ic" transform="translate(640,2146) scale(0.85)"><use href="#i-refresh"/></g>
+    <rect x="408" y="2206" width="124" height="34" rx="11" fill="#3A4048" stroke="#4A515B"/>
+    <text x="470" y="2228" class="t" font-size="11" font-weight="600" fill="#9BA3AD" text-anchor="middle">重新检测</text>
+    <text x="392" y="2282" class="t" font-size="11" font-weight="700" fill="#D5DAE0">② 检测中（中性态，无红叉）</text>
+    <rect x="720" y="2112" width="310" height="150" rx="18" fill="#3A2C16" stroke="#6B5326"/>
+    <rect x="736" y="2126" width="112" height="20" rx="10" fill="#FFFFFF"/>
+    <circle cx="748" cy="2136" r="3.5" fill="#FFC46B"/>
+    <text x="757" y="2140" class="t" font-size="10" font-weight="700" fill="#FFC46B">PPS 已暂停</text>
+    <text x="736" y="2170" class="t" font-size="18" font-weight="700" fill="#ECEDEF">PPS 已暂停</text>
+    <text x="736" y="2190" class="t" font-size="10" fill="#9BA3AD">由模块实时反馈</text>
+    <g color="#FFC46B" class="ic" transform="translate(968,2146) scale(0.85)"><use href="#i-check"/></g>
+    <rect x="736" y="2206" width="124" height="34" rx="11" fill="#3A2C16" stroke="#6B5326"/>
+    <text x="798" y="2228" class="t" font-size="11" font-weight="600" fill="#FFC46B" text-anchor="middle">锁定 PPS</text>
+    <text x="720" y="2282" class="t" font-size="11" font-weight="700" fill="#D5DAE0">③ 已暂停（缓存命中 / 读取完成）</text>
+    <rect x="1048" y="2112" width="310" height="150" rx="18" fill="#3A1F1F" stroke="#6B3333"/>
+    <rect x="1064" y="2126" width="112" height="20" rx="10" fill="#FFFFFF"/>
+    <circle cx="1076" cy="2136" r="3.5" fill="#FF8A8A"/>
+    <text x="1085" y="2140" class="t" font-size="10" font-weight="700" fill="#FF8A8A">模块状态异常</text>
+    <text x="1064" y="2170" class="t" font-size="18" font-weight="700" fill="#ECEDEF">未检测到模块</text>
+    <text x="1064" y="2190" class="t" font-size="10" fill="#7C848E">请安装模块后重新检测</text>
+    <g color="#FF8A8A" class="ic" transform="translate(1296,2146) scale(0.85)"><use href="#i-refresh"/></g>
+    <rect x="1064" y="2206" width="124" height="34" rx="11" fill="#3A1F1F" stroke="#6B3333"/>
+    <text x="1126" y="2228" class="t" font-size="11" font-weight="600" fill="#FF8A8A" text-anchor="middle">重新检测</text>
+    <text x="1048" y="2282" class="t" font-size="11" font-weight="700" fill="#D5DAE0">④ 真实错误（红叉只在这里出现）</text>
+
+  <text x="64" y="2318" class="t" font-size="11" fill="#D5DAE0">优化 1：AppPreferences 缓存 ppsState + 时间戳；广播/切换成功后写入；冷启动首帧 optimistic 显示缓存状态（KernelSU buildState 做法）</text>
+  <text x="64" y="2340" class="t" font-size="11" fill="#D5DAE0">优化 2：UNKNOWN → 中性 tone（LSPosed StatusHeader Neutral：surfaceContainer + 圆圈无 glyph）；红叉仅用于真实错误态</text>
+  <text x="64" y="2362" class="t" font-size="11" fill="#D5DAE0">优化 3：后台重读保留旧状态，读到新值再原子替换（KernelSU update / Shizuku 空态不清空）；hero 仅角标小刷新指示</text>
+  <text x="64" y="2384" class="t" font-size="11" fill="#D5DAE0">优化 4：onResume 2 秒内不重复读，优先信任 ACTION_STATE_CHANGED 广播；root 检查结果单独缓存，不与状态读取捆绑</text>
+  <text x="1376" y="2406" class="t" font-size="10.5" fill="#7C848E" text-anchor="end">缓存来源：tile_prefs/tile_state（已持久化） + 新增 pps_state_cache；刷新按「缓存 → 中性 → 校验 → 原子替换」流转</text>
+</svg>

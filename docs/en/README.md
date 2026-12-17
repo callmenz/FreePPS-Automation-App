@@ -4,6 +4,16 @@
 
 This Android app manages the [FreePPS automation module](https://github.com/callmenz/FreePPS-Automation). The app stores tasks and places locally as JSON. The module runs the schedule, watches Wi-Fi events and writes the charging state. Once the configuration has synced, the app can leave the foreground.
 
+## Interface preview
+
+The **V11 redesign** is available in light and dark themes. The mockups cover Home, Tasks, Places, automatic task logs, Settings and task editing. Wi-Fi networks, places, tasks and logs in the mockups are sample data.
+
+| Light theme | Dark theme |
+| :---: | :---: |
+| <a href="../images/ui-v11/FreePPS-UI-v11-redesign.png"><img src="../images/ui-v11/FreePPS-UI-v11-redesign.png" alt="FreePPS V11 interface design: light theme" width="420"></a> | <a href="../images/ui-v11/FreePPS-UI-v11-redesign-dark.png"><img src="../images/ui-v11/FreePPS-UI-v11-redesign-dark.png" alt="FreePPS V11 interface design: dark theme" width="420"></a> |
+
+Select a mockup to open the full-size image. Vector sources: [light theme SVG](../images/ui-v11/FreePPS-UI-v11-redesign.svg) · [dark theme SVG](../images/ui-v11/FreePPS-UI-v11-redesign-dark.svg).
+
 ## Set up automation
 
 1. Install the companion module on a supported rooted device. Check root access on **Home**. Notification access is optional.
