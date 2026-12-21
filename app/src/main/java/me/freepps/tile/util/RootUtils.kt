@@ -1,29 +1,115 @@
 package me.freepps.tile.util
 
 import me.freepps.tile.model.WifiConnectionInfo
+import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+/**
+ * Root 可用性检测结果。区分原因，便于给出可操作的提示，而不是统一说“权限不可用”。
+ */
+enum class RootStatus(
+    val title: String,
+    val summary: String,
+    val guidance: String,
+) {
+    GRANTED(
+        "Root 权限已授予",
+        "用于执行 PPS 切换脚本",
+        "FreePPS 已获得 Root 权限，可以正常读取状态与切换 PPS。",
+    ),
+    NOT_ROOTED(
+        "未获取 Root 权限",
+        "未找到 su，请先安装 KernelSU / Magisk / APatch",
+        "系统中没有可用的 su 命令。请先安装并启用 KernelSU、Magisk 或 APatch，重启手机后重新检测。",
+    ),
+    DENIED(
+        "Root 授权被拒绝",
+        "请在 Root 管理器中允许 FreePPS",
+        "请在 KernelSU / Magisk / APatch 的超级用户列表中找到 FreePPS，将权限改为“允许”后重新检测。",
+    ),
+    TIMEOUT(
+        "等待 Root 授权",
+        "请解锁屏幕并在授权弹窗中点“允许”",
+        "请解锁屏幕，在 Root 管理器的授权弹窗中为 FreePPS 点击“允许”，然后重新检测。",
+    ),
+    ERROR(
+        "Root 权限检测失败",
+        "请稍后重新检测",
+        "请稍后重新检测；若持续失败，请检查 Root 管理器是否正常工作。",
+    );
+
+    /** 完整提示文案（标题：处理建议）。 */
+    val message: String get() = "$title：$guidance"
+}
+
 object RootUtils {
     private const val MODULE_DIR = "/data/adb/modules/FreePPS"
     private const val CONTROL = "$MODULE_DIR/control.sh"
+    private const val ROOT_CHECK_TIMEOUT_SECONDS = 3L
 
-    fun isRootAvailable(): Boolean {
+    /** Root 不可用（未安装 su / 授权被拒绝 / 等待授权超时），message 已是对用户友好的提示。 */
+    class RootAccessException(
+        val status: RootStatus,
+        message: String = status.message,
+    ) : IllegalStateException(message)
+
+    fun isRootAvailable(): Boolean = rootStatus() == RootStatus.GRANTED
+
+    /**
+     * 检测 Root 并区分原因：未安装 su、授权被拒绝、等待授权超时、其他异常。
+     * 不抛异常；调用方按 RootStatus 展示对应的处理建议。
+     */
+    fun rootStatus(): RootStatus {
+        var process: Process? = null
         return try {
-            val process = ProcessBuilder("su", "-c", "whoami")
+            process = ProcessBuilder("su", "-c", "whoami")
                 .redirectErrorStream(true)
                 .start()
-            val finished = process.waitFor(3, TimeUnit.SECONDS)
-            if (!finished) {
+            if (!process.waitFor(ROOT_CHECK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
-                return false
+                process.waitFor(1, TimeUnit.SECONDS)
+                RootStatus.TIMEOUT
+            } else {
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                classifyWhoami(output)
             }
-            val output = process.inputStream.bufferedReader().readText().trim()
-            output.equals("root", ignoreCase = true)
+        } catch (_: IOException) {
+            RootStatus.NOT_ROOTED
         } catch (_: Exception) {
-            false
+            RootStatus.ERROR
+        } finally {
+            process?.let { proc ->
+                runCatching { proc.inputStream.close() }
+                runCatching { proc.errorStream.close() }
+                runCatching { proc.outputStream.close() }
+            }
         }
+    }
+
+    internal fun classifyWhoami(output: String): RootStatus {
+        val clean = output.trim()
+        return when {
+            clean.equals("root", ignoreCase = true) || clean == "0" -> RootStatus.GRANTED
+            clean.isBlank() -> RootStatus.ERROR
+            clean.equals("shell", ignoreCase = true) ||
+                clean.matches(Regex("""u\d+(_a\d+)?""")) -> RootStatus.DENIED
+            clean.contains("denied", ignoreCase = true) ||
+                clean.contains("not allowed", ignoreCase = true) ||
+                clean.contains("permission", ignoreCase = true) -> RootStatus.DENIED
+            else -> RootStatus.ERROR
+        }
+    }
+
+    internal fun isPermissionDeniedOutput(output: String): Boolean {
+        val text = output.lowercase(Locale.ROOT)
+        return text.contains("permission denied") ||
+            text.contains("access denied") ||
+            text.contains("not allowed") ||
+            text.contains("operation not permitted") ||
+            text.contains("not permitted")
     }
 
     /**
@@ -190,10 +276,17 @@ object RootUtils {
         executeRootCommand(command, input, timeoutSeconds).trim()
     }
 
-    private fun executeRootCommand(command: String, input: String?, timeoutSeconds: Long): String {
-        val process = ProcessBuilder("su", "-c", command)
+    private fun startRootProcess(command: String): Process = try {
+        ProcessBuilder("su", "-c", command)
             .redirectErrorStream(true)
             .start()
+    } catch (_: IOException) {
+        // su 不存在：未安装 Root，而不是“权限被拒绝”
+        throw RootAccessException(RootStatus.NOT_ROOTED)
+    }
+
+    private fun executeRootCommand(command: String, input: String?, timeoutSeconds: Long): String {
+        val process = startRootProcess(command)
 
         // 并发读取输出，避免日志较大时管道写满导致 waitFor 超时
         val readOutput = FutureTask {
@@ -219,7 +312,10 @@ object RootUtils {
             runCatching { process.outputStream.close() }
             reader.join(1000)
             writer?.join(1000)
-            error("Root 命令执行超时（${timeoutSeconds}s）")
+            throw RootAccessException(
+                RootStatus.TIMEOUT,
+                "Root 授权超时（${timeoutSeconds}s）：请解锁屏幕，在 Root 管理器弹窗中点击“允许”；若已授权仍超时，请稍后重试。",
+            )
         }
         writer?.join(2000)
         reader.join(3000)
@@ -230,7 +326,12 @@ object RootUtils {
         val output = readOutput.get()
         val exitCode = process.exitValue()
         if (exitCode != 0) {
-            error(output.trim().ifBlank { "Root 命令执行失败（退出码 $exitCode）" })
+            val raw = output.trim()
+            if (isPermissionDeniedOutput(raw)) {
+                throw RootAccessException(RootStatus.DENIED)
+            }
+            // 保留模块脚本自己的 ERR|... 回执，上层据此区分模块缺失 / 禁用等状态
+            error(raw.ifBlank { "Root 命令执行失败（退出码 $exitCode）" })
         }
         return output
     }

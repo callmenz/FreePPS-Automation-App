@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.freepps.tile.icon.Back
@@ -28,6 +29,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun PageTopBar(
     title: String,
     modifier: Modifier = Modifier,
+    titleSize: TextUnit = 26.sp,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -53,7 +55,7 @@ fun PageTopBar(
             modifier = Modifier
                 .weight(1f)
                 .padding(start = if (onBack == null) 0.dp else 4.dp),
-            fontSize = 26.sp,
+            fontSize = titleSize,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onBackground,
             maxLines = 1,

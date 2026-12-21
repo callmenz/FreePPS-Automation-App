@@ -1,13 +1,18 @@
 package me.freepps.tile.ui
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,17 +20,30 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +58,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
@@ -57,7 +78,14 @@ import me.freepps.tile.model.TaskTrigger
 import me.freepps.tile.model.TaskUiModel
 import me.freepps.tile.model.ThemeMode
 import me.freepps.tile.model.WifiConnectionInfo
+import me.freepps.tile.ui.component.AppBottomSheet
+import me.freepps.tile.ui.component.AppUpdateSheet
+import me.freepps.tile.ui.component.LineGlyph
+import me.freepps.tile.ui.component.LineGlyphIcon
 import me.freepps.tile.ui.component.PageTopBar
+import me.freepps.tile.ui.component.SheetActions
+import me.freepps.tile.ui.component.SheetIconBadge
+import me.freepps.tile.ui.component.SheetHeader
 import me.freepps.tile.ui.component.UndoBar
 import me.freepps.tile.ui.screen.HomeScreen
 import me.freepps.tile.ui.screen.ModuleLogScreen
@@ -72,12 +100,17 @@ import me.freepps.tile.util.NotificationAccess
 import me.freepps.tile.util.NotificationState
 import me.freepps.tile.util.PlaceMatcher
 import me.freepps.tile.util.PpsController
+import me.freepps.tile.util.PpsStateRevision
 import me.freepps.tile.util.PpsState
+import me.freepps.tile.util.RootStatus
 import me.freepps.tile.util.RootUtils
 import me.freepps.tile.util.configSignature
 import me.freepps.tile.util.lengthPrefixed
 import me.freepps.tile.util.placesSignature
 import me.freepps.tile.util.tasksSignature
+import me.freepps.tile.update.AppUpdateController
+import me.freepps.tile.update.UpdateOutcome
+import me.freepps.tile.update.UpdateUiState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -87,8 +120,27 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import me.freepps.tile.ui.component.AppDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import me.freepps.tile.util.UpdateTarget
+import me.freepps.tile.R
 
 private data class DeletedTask(val task: TaskUiModel, val index: Int)
+
+private fun updateOutcomeSummary(context: Context, outcome: UpdateOutcome): String = when (outcome) {
+    UpdateOutcome.Idle -> context.getString(R.string.update_not_checked)
+    UpdateOutcome.Checking -> context.getString(R.string.update_checking)
+    UpdateOutcome.UpToDate -> context.getString(R.string.update_up_to_date)
+    is UpdateOutcome.Ignored -> context.getString(R.string.update_ignored)
+    is UpdateOutcome.Available -> context.getString(R.string.update_available, outcome.release.version.name)
+    is UpdateOutcome.Downloading -> context.getString(R.string.update_downloading)
+    is UpdateOutcome.Verifying -> context.getString(R.string.update_verifying)
+    is UpdateOutcome.Downloaded -> context.getString(R.string.update_downloaded)
+    is UpdateOutcome.AwaitingStoragePermission,
+    is UpdateOutcome.AwaitingInstallPermission -> context.getString(R.string.update_permission_required)
+    is UpdateOutcome.AwaitingSafLocation -> context.getString(R.string.update_choose_location)
+    is UpdateOutcome.InstallerLaunched -> context.getString(R.string.update_install_opened)
+    is UpdateOutcome.Exported -> context.getString(R.string.update_saved, outcome.displayName)
+    is UpdateOutcome.Failed -> context.getString(R.string.update_failed)
+}
 
 @Composable
 fun FreePPSApp(
@@ -99,9 +151,28 @@ fun FreePPSApp(
     var themeMode by remember { mutableStateOf(AppPreferences.loadThemeMode(context)) }
 
     FreePPSTheme(mode = themeMode) {
+        val updateController = remember(context) { AppUpdateController(context.applicationContext) }
+        val updateState by updateController.state.collectAsState()
+        DisposableEffect(updateController) {
+            onDispose { updateController.close() }
+        }
+        val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { granted -> updateController.onLegacyStoragePermissionResult(granted) }
+        val moduleSaveLocationLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/zip"),
+        ) { uri ->
+            if (uri != null) updateController.exportModuleToSaf(uri)
+            else updateController.onSafPickerCancelled()
+        }
+
         var selectedTab by rememberSaveable { mutableIntStateOf(0) }
         var showAbout by remember { mutableStateOf(false) }
         var showModuleLog by rememberSaveable { mutableStateOf(false) }
+        var showUpdateSheet by remember { mutableStateOf(false) }
+        var appInForeground by remember { mutableStateOf(false) }
+        var placesBlockingSheet by remember { mutableStateOf(false) }
+        var autoUpdatePromptPending by remember { mutableStateOf(false) }
         var logRefreshKey by remember { mutableIntStateOf(0) }
         var editorVisible by remember { mutableStateOf(false) }
         var editingTask by remember { mutableStateOf<TaskUiModel?>(null) }
@@ -204,22 +275,46 @@ fun FreePPSApp(
             }
         }
 
-        var rootAvailable by remember { mutableStateOf<Boolean?>(null) }
+        var rootStatus by remember {
+            mutableStateOf(AppPreferences.loadCachedRootStatus(context))
+        }
         var notificationAccess by remember { mutableStateOf(NotificationState.access(context)) }
         var notificationEnabled by remember {
             mutableStateOf(AppPreferences.loadNotificationEnabled(context))
         }
         var permissionCheckKey by remember { mutableIntStateOf(0) }
+        var placeAddRequestKey by remember { mutableIntStateOf(0) }
+        var rootDialogRequested by remember { mutableStateOf(false) }
         var showRootDialog by remember { mutableStateOf(false) }
 
-        var ppsState by remember { mutableStateOf(PpsState.UNKNOWN) }
+        var ppsState by remember {
+            mutableStateOf(AppPreferences.loadCachedPpsState(context) ?: PpsState.CHECKING)
+        }
+        var ppsRefreshing by remember { mutableStateOf(false) }
         var ppsBusy by remember { mutableStateOf(false) }
         var ppsError by remember { mutableStateOf<String?>(null) }
         var lastTileState by remember { mutableIntStateOf(-1) }
+        var lastPpsReadAt by remember { mutableLongStateOf(0L) }
+        val ppsStateRevision = remember { PpsStateRevision() }
+        var lastRootCheckAt by remember { mutableLongStateOf(0L) }
         var currentWifi by remember { mutableStateOf(WifiConnectionInfo()) }
         var wifiLoading by remember { mutableStateOf(false) }
         var wifiError by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
+
+        LaunchedEffect(updateState.module) {
+            when (val moduleUpdate = updateState.module) {
+                is UpdateOutcome.AwaitingStoragePermission -> {
+                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                        legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    }
+                }
+                is UpdateOutcome.AwaitingSafLocation -> {
+                    moduleSaveLocationLauncher.launch(moduleUpdate.file.name)
+                }
+                else -> Unit
+            }
+        }
 
         // 首次启动/清数据：读取模块配置并导入，失败则保持 configReady=false，下次 resume 重试
         LaunchedEffect(permissionCheckKey) {
@@ -271,8 +366,8 @@ fun FreePPSApp(
             }
         }
 
-        LaunchedEffect(exportKey, rootAvailable, exportReady, permissionCheckKey) {
-            val config = if (exportReady && rootAvailable == true) {
+        LaunchedEffect(exportKey, rootStatus, exportReady, permissionCheckKey) {
+            val config = if (exportReady && rootStatus == RootStatus.GRANTED) {
                 ModuleConfigSync.Config(exportKey, places.toList(), tasks.toList(), travelMode)
             } else null
             ModuleConfigSync.submit(context, config)
@@ -293,27 +388,130 @@ fun FreePPSApp(
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    permissionCheckKey++
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        appInForeground = true
+                        permissionCheckKey++
+                        updateController.onForeground()
+                    }
+                    Lifecycle.Event.ON_PAUSE -> appInForeground = false
+                    else -> Unit
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
+        val hasBlockingSurface = editorVisible || showAbout || showModuleLog ||
+            showRootDialog || placesBlockingSheet
+        LaunchedEffect(
+            permissionCheckKey,
+            appInForeground,
+            hasBlockingSurface,
+            showUpdateSheet,
+        ) {
+            if (!appInForeground || hasBlockingSurface || showUpdateSheet) return@LaunchedEffect
+            if (updateController.checkAutomatically()) autoUpdatePromptPending = true
+        }
+
+        LaunchedEffect(
+            updateState.app,
+            updateState.module,
+            autoUpdatePromptPending,
+            appInForeground,
+            hasBlockingSurface,
+            showUpdateSheet,
+        ) {
+            val appFinished = updateState.app != UpdateOutcome.Idle && updateState.app != UpdateOutcome.Checking
+            val moduleFinished = updateState.module != UpdateOutcome.Idle && updateState.module != UpdateOutcome.Checking
+            if (!autoUpdatePromptPending || !appFinished || !moduleFinished ||
+                !appInForeground || hasBlockingSurface || showUpdateSheet
+            ) return@LaunchedEffect
+
+            autoUpdatePromptPending = false
+            if (updateState.app is UpdateOutcome.Available || updateState.module is UpdateOutcome.Available) {
+                showUpdateSheet = true
+            }
+        }
+
+        fun openManualUpdateCheck() {
+            autoUpdatePromptPending = false
+            showUpdateSheet = true
+            updateController.checkManually()
+        }
+
+        fun runUpdatePrimaryAction() {
+            val target = updateState.selectedTarget
+            val outcome = if (target == UpdateTarget.APP) updateState.app else updateState.module
+            fun downloadIsVerifiable(release: me.freepps.tile.util.UpdateRelease): Boolean {
+                val asset = release.asset ?: return false
+                return asset.sizeBytes > 0L &&
+                    (!asset.sha256.isNullOrBlank() || !asset.checksumUrl.isNullOrBlank())
+            }
+            when (outcome) {
+                is UpdateOutcome.Downloading -> updateController.cancelDownload()
+                is UpdateOutcome.Available -> {
+                    if (downloadIsVerifiable(outcome.release)) updateController.download(target)
+                    else updateController.openReleasePage(target)
+                }
+                is UpdateOutcome.Failed -> when {
+                    outcome.release == null -> openManualUpdateCheck()
+                    downloadIsVerifiable(outcome.release) -> updateController.download(target)
+                    else -> updateController.openReleasePage(target)
+                }
+                is UpdateOutcome.Downloaded -> {
+                    if (target == UpdateTarget.APP) updateController.installAppUpdate()
+                    else updateController.exportDownloadedModule()
+                }
+                is UpdateOutcome.AwaitingSafLocation -> {
+                    moduleSaveLocationLauncher.launch(outcome.file.name)
+                }
+                is UpdateOutcome.AwaitingInstallPermission -> updateController.installAppUpdate()
+                is UpdateOutcome.Exported -> updateController.openExportedModule()
+                is UpdateOutcome.InstallerLaunched -> showUpdateSheet = false
+                is UpdateOutcome.Checking,
+                is UpdateOutcome.Verifying,
+                is UpdateOutcome.AwaitingStoragePermission -> Unit
+                else -> openManualUpdateCheck()
+            }
+        }
+
         fun togglePps() {
-            if (ppsBusy) return
+            if (ppsBusy || ppsRefreshing) return
             scope.launch {
                 ppsBusy = true
                 ppsError = null
+                val actionRevision = ppsStateRevision.publish()
                 PpsController.toggle()
                     .onSuccess {
-                        ppsState = it
+                        if (ppsStateRevision.isCurrent(actionRevision)) {
+                            ppsState = it
+                            lastPpsReadAt = SystemClock.elapsedRealtime()
+                            AppPreferences.saveCachedPpsState(context, it)
+                        }
                         PpsController.refreshTile(context)
                     }
-                    .onFailure {
-                        ppsError = it.message ?: "切换 PPS 失败"
-                        ppsState = PpsController.read()
+                    .onFailure { error ->
+                        if (error is RootUtils.RootAccessException) {
+                            // 切换时才发现授权被拒绝 / 等待超时：同步原因并弹出针对性的处理建议
+                            rootStatus = error.status
+                            AppPreferences.saveCachedRootStatus(context, error.status)
+                            showRootDialog = true
+                        }
+                        ppsError = if (error is RootUtils.RootAccessException) {
+                            error.status.guidance
+                        } else {
+                            error.message ?: "切换 PPS 失败"
+                        }
+                        val readRevision = ppsStateRevision.beginRead()
+                        val refreshed = PpsController.read()
+                        if (ppsStateRevision.isCurrent(readRevision)) {
+                            ppsState = refreshed
+                            lastPpsReadAt = SystemClock.elapsedRealtime()
+                            if (refreshed != PpsState.CHECKING) {
+                                AppPreferences.saveCachedPpsState(context, refreshed)
+                            }
+                        }
                     }
                 ppsBusy = false
             }
@@ -322,16 +520,43 @@ fun FreePPSApp(
         LaunchedEffect(permissionCheckKey) {
             notificationAccess = NotificationState.access(context)
             notificationEnabled = NotificationState.isEnabled(context)
-            val hasRoot = withContext(Dispatchers.IO) { RootUtils.isRootAvailable() }
-            rootAvailable = hasRoot
+            val rootCheckRequested = rootDialogRequested
+            val rootNow = SystemClock.elapsedRealtime()
+            var checkedRoot: RootStatus? = null
+            if (rootCheckRequested || rootStatus == null || rootNow - lastRootCheckAt >= 5_000L) {
+                lastRootCheckAt = rootNow
+                val status = withContext(Dispatchers.IO) { RootUtils.rootStatus() }
+                rootStatus = status
+                AppPreferences.saveCachedRootStatus(context, status)
+                checkedRoot = status
+            }
+            if (rootCheckRequested) {
+                showRootDialog = checkedRoot != null && checkedRoot != RootStatus.GRANTED
+                rootDialogRequested = false
+            }
             val tileState = context.getSharedPreferences("tile_prefs", Context.MODE_PRIVATE)
                 .getInt("tile_state", -1)
             if (lastTileState >= 0 && tileState != lastTileState) {
                 ppsError = null
             }
             lastTileState = tileState
-            ppsState = PpsController.read()
-            showRootDialog = false
+            // 广播优先：2 秒内已由 ACTION_STATE_CHANGED 更新过就不再重读 root shell；
+            // 无缓存（CHECKING）时立即读取。刷新期间保留旧状态，完成后原子替换。
+            val ppsNow = SystemClock.elapsedRealtime()
+            if (ppsState == PpsState.CHECKING || ppsNow - lastPpsReadAt >= 2_000L) {
+                ppsRefreshing = true
+                try {
+                    val readRevision = ppsStateRevision.beginRead()
+                    val state = PpsController.read()
+                    if (ppsStateRevision.isCurrent(readRevision)) {
+                        ppsState = state
+                        lastPpsReadAt = SystemClock.elapsedRealtime()
+                        AppPreferences.saveCachedPpsState(context, state)
+                    }
+                } finally {
+                    ppsRefreshing = false
+                }
+            }
         }
 
         DisposableEffect(Unit) {
@@ -343,7 +568,7 @@ fun FreePPSApp(
                     val readFailed =
                         intent.getBooleanExtra(NotificationState.EXTRA_READ_FAILED, false)
                     val stateName = intent.getStringExtra(NotificationState.EXTRA_STATE)
-                    ppsState = when {
+                    val newState = when {
                         missing || stateName == NotificationState.STATE_MODULE_MISSING ->
                             PpsState.MODULE_MISSING
                         disabled || stateName == NotificationState.STATE_DISABLED ->
@@ -355,6 +580,12 @@ fun FreePPSApp(
                         free == "1" -> PpsState.LOCKED
                         free == "0" -> PpsState.PAUSED
                         else -> PpsState.UNKNOWN
+                    }
+                    ppsStateRevision.publish()
+                    ppsState = newState
+                    lastPpsReadAt = SystemClock.elapsedRealtime()
+                    if (newState != PpsState.UNKNOWN && newState != PpsState.CHECKING) {
+                        AppPreferences.saveCachedPpsState(context, newState)
                     }
                     ppsError = null
                     // 通知开关可能在通知面板里被关闭
@@ -444,7 +675,13 @@ fun FreePPSApp(
         // 回调 remember 稳定化：tab 切换引起宿主重组时，常驻页参数全稳定可跳过重组，
         // 换页只切 alpha（否则四个常驻页会跟着空重组，实测 15~25ms/次）。
         val homeTogglePps = remember { { togglePps() } }
-        val homeRefresh = remember { { permissionCheckKey += 1 } }
+        val homeRefresh = remember {
+            {
+                // 手动点击“重新检测”：强制刷新并展示当前 Root 检测结论
+                rootDialogRequested = true
+                permissionCheckKey += 1
+            }
+        }
         val taskToggle = remember {
             { task: TaskUiModel, enabled: Boolean ->
                 val needsPlace = task.trigger != TaskTrigger.TIME &&
@@ -574,7 +811,9 @@ fun FreePPSApp(
                 topBar = {
                     AppTopBar(
                         tab = selectedTab,
+                        onRefresh = homeRefresh,
                         onAddTask = topBarAddTask,
+                        onAddPlace = { placeAddRequestKey += 1 },
                     )
                 },
                 bottomBar = {
@@ -615,12 +854,13 @@ fun FreePPSApp(
                         HomeScreen(
                             ppsState = ppsState,
                             ppsBusy = ppsBusy,
+                            ppsRefreshing = ppsRefreshing,
                             ppsError = ppsError,
-                            rootAvailable = rootAvailable,
-                            notificationGranted = notificationAccess == NotificationAccess.ALLOWED ||
-                                notificationAccess == NotificationAccess.CHANNEL_BLOCKED,
+                            rootStatus = rootStatus,
+                            notificationAccess = notificationAccess,
                             onTogglePps = homeTogglePps,
                             onRefresh = homeRefresh,
+                            onOpenNotificationSettings = openNotificationSettings,
                         )
                     }
 
@@ -631,7 +871,6 @@ fun FreePPSApp(
                             onToggle = taskToggle,
                             onDelete = taskDelete,
                             onEdit = taskEdit,
-                            onAdd = taskAdd,
                             onOpenLogs = taskOpenLogs,
                             refreshKey = permissionCheckKey + logRefreshKey,
                         )
@@ -643,6 +882,7 @@ fun FreePPSApp(
                             currentWifi = currentWifi,
                             wifiLoading = wifiLoading,
                             wifiError = wifiError,
+                            addRequestKey = placeAddRequestKey,
                             onRefreshWifi = placeRefreshWifi,
                             onAdd = placeAdd,
                             onUpdate = placeUpdate,
@@ -660,6 +900,12 @@ fun FreePPSApp(
                             notificationAccess = notificationAccess,
                             onNotificationEnabledChange = settingNotificationChange,
                             onOpenNotificationSettings = openNotificationSettings,
+                            onCheckUpdates = ::openManualUpdateCheck,
+                            updateSummary = context.getString(
+                                R.string.update_settings_summary,
+                                updateOutcomeSummary(context, updateState.app),
+                                updateOutcomeSummary(context, updateState.module),
+                            ),
                             onModuleLog = settingModuleLog,
                             onAbout = settingAbout,
                         )
@@ -760,30 +1006,62 @@ fun FreePPSApp(
             }
         }
 
-        AppDialog(
+        AppBottomSheet(
             show = showRootDialog,
-            title = "Root 权限检测",
-            summary = "FreePPS 需要 Root 权限才能切换 PPS 状态",
-            onDismiss = { },
+            onDismiss = { showRootDialog = false },
         ) {
-            Button(
-                onClick = {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                SheetIconBadge(
+                    glyph = LineGlyph.Shield,
+                    tint = me.freepps.tile.ui.theme.LocalFreePPSColors.current.primary,
+                    background = me.freepps.tile.ui.theme.LocalFreePPSColors.current.infoSoft,
+                )
+                val rootSheetStatus = rootStatus?.takeIf { it != RootStatus.GRANTED }
+                Text(
+                    text = rootSheetStatus?.title ?: "需要 Root 权限",
+                    modifier = Modifier.padding(top = 12.dp),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = me.freepps.tile.ui.theme.LocalFreePPSColors.current.textPrimary,
+                )
+                Text(
+                    text = rootSheetStatus?.guidance
+                        ?: "FreePPS 需要使用 Root 权限来读取状态与切换 PPS。请检查 Root 管理器后重新检测。",
+                    modifier = Modifier.padding(top = 8.dp),
+                    fontSize = 12.5.sp,
+                    color = me.freepps.tile.ui.theme.LocalFreePPSColors.current.textSecondary,
+                )
+            }
+            SheetActions(
+                primaryText = "重新检测",
+                onPrimary = {
+                    // 弹窗内“重新检测”：绕过 5 秒节流立即重查；仍失败则弹窗保留并刷新原因
+                    rootDialogRequested = true
                     permissionCheckKey++
                     showRootDialog = false
                 },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text("重新检测")
-            }
+                onCancel = { showRootDialog = false },
+            )
         }
+
+        AppUpdateSheet(
+            show = showUpdateSheet,
+            state = updateState,
+            onDismiss = { showUpdateSheet = false },
+            onPrimary = ::runUpdatePrimaryAction,
+            onIgnore = { updateController.ignoreCurrentVersion(updateState.selectedTarget) },
+            onSelectTarget = updateController::selectTarget,
+            onOpenRelease = { updateController.openReleasePage(updateState.selectedTarget) },
+        )
     }
 }
 
 @Composable
 private fun AppTopBar(
     tab: Int,
+    onRefresh: () -> Unit,
     onAddTask: () -> Unit,
+    onAddPlace: () -> Unit,
 ) {
     val title = when (tab) {
         0 -> "FreePPS"
@@ -791,15 +1069,57 @@ private fun AppTopBar(
         2 -> "地点"
         else -> "设置"
     }
+    val colors = me.freepps.tile.ui.theme.LocalFreePPSColors.current
     PageTopBar(
         title = title,
         actions = {
-            if (tab == 1) {
-                IconButton(onClick = onAddTask) {
-                    Icon(
-                        imageVector = AppIcons.Add,
-                        contentDescription = "新建任务",
+            when (tab) {
+                0 -> IconButton(onClick = onRefresh) {
+                    LineGlyphIcon(
+                        glyph = LineGlyph.Refresh,
+                        tint = colors.primary,
+                        modifier = Modifier.semantics { contentDescription = "刷新 PPS 状态" },
+                        strokeWidth = 2.dp,
                     )
+                }
+                1 -> IconButton(onClick = onAddTask) {
+                    LineGlyphIcon(
+                        glyph = LineGlyph.Plus,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.semantics { contentDescription = "新建任务" },
+                        strokeWidth = 2.dp,
+                    )
+                }
+                2 -> Box(
+                    modifier = Modifier
+                        .width(80.dp)
+                        .height(48.dp)
+                        .clickable(role = Role.Button, onClick = onAddPlace)
+                        .semantics { contentDescription = "新建地点" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.infoSoft)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LineGlyphIcon(
+                            glyph = LineGlyph.Plus,
+                            tint = colors.primary,
+                            iconSize = 14.dp,
+                            strokeWidth = 1.8.dp,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "新建",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                        )
+                    }
                 }
             }
         },

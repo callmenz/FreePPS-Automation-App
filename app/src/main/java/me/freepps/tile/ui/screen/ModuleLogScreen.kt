@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,8 +32,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -75,17 +80,25 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import me.freepps.tile.ui.component.AppDialog
+import me.freepps.tile.ui.component.AppBottomSheet
 import me.freepps.tile.ui.component.LineGlyph
 import me.freepps.tile.ui.component.LineGlyphIcon
 import me.freepps.tile.ui.component.PageTopBar
 import me.freepps.tile.ui.component.PlainCard
+import me.freepps.tile.ui.component.SheetActions
+import me.freepps.tile.ui.component.SheetHeader
+import me.freepps.tile.ui.theme.FreePPSSemanticColors
+import me.freepps.tile.ui.theme.LocalFreePPSColors
+import me.freepps.tile.ui.theme.LogAccent
+import me.freepps.tile.ui.theme.accentColor
 import me.freepps.tile.util.DayCounts
 import me.freepps.tile.util.DayLogs
 import me.freepps.tile.util.LogPaths
 import me.freepps.tile.util.ModuleConfigExporter
 import me.freepps.tile.util.ModuleConfigExporter.ListenerStatus
 import me.freepps.tile.util.ModuleLogStore
+import me.freepps.tile.util.RootStatus
+import me.freepps.tile.util.RootUtils
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -102,6 +115,7 @@ fun ModuleLogScreen(
     placeNames: Map<String, String> = emptyMap(),
 ) {
     val context = LocalContext.current
+    val colors = LocalFreePPSColors.current
     val store = remember { ModuleLogStore() }
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(LogTab.TASKS) }
@@ -118,6 +132,7 @@ fun ModuleLogScreen(
     var stateText by remember { mutableStateOf("") }
     var stateReadFailed by remember { mutableStateOf(false) }
     var listener by remember { mutableStateOf<ListenerStatus?>(null) }
+    var rootStatus by remember { mutableStateOf<RootStatus?>(null) }
 
     val today = LocalDate.ofEpochDay(todayEpoch)
     val cutoff = LogPaths.cutoff(today)
@@ -162,6 +177,12 @@ fun ModuleLogScreen(
         stateText = runtime.getOrDefault("")
         stateReadFailed = runtime.isFailure
         listener = withContext(Dispatchers.IO) { ModuleConfigExporter.readListenerStatus() }.getOrNull()
+        // 监听读不到且原因是 Root 时，再取一次具体原因（未安装 su / 拒绝 / 等待超时），给出对应处理建议
+        rootStatus = if (listener == ListenerStatus.ROOT_UNAVAILABLE) {
+            withContext(Dispatchers.IO) { RootUtils.rootStatus() }
+        } else {
+            null
+        }
         loading = false
     }
 
@@ -195,15 +216,23 @@ fun ModuleLogScreen(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val timeColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val titleColor = MiuixTheme.colorScheme.onSurface
+    val timeColor = colors.textSecondary
+    val titleColor = colors.textPrimary
     val listWidthPx = with(density) { (screenWidthDp.dp - 32.dp).toPx().toInt() }
     var measured by remember { mutableStateOf<List<MeasuredLog>>(emptyList()) }
     LaunchedEffect(rows, timeColor, titleColor, listWidthPx, density.fontScale) {
         measured = emptyList()
         if (rows.isEmpty()) return@LaunchedEffect
         withContext(Dispatchers.Default) {
-            measureChunked(rows, measurer, listWidthPx, density, timeColor, titleColor) {
+            measureChunked(
+                views = rows,
+                measurer = measurer,
+                listWidthPx = listWidthPx,
+                density = density,
+                timeColor = timeColor,
+                titleColor = titleColor,
+                accentColor = { colors.accentColor(it) },
+            ) {
                 measured = it
             }
         }
@@ -301,27 +330,28 @@ fun ModuleLogScreen(
             } else {
                 PageTopBar(
                     title = "自动任务日志",
+                    titleSize = 20.sp,
                     onBack = onBack,
                     actions = {
                         val exportEnabled = counts.total > 0 && !loading && !busy
-                        Text(
-                            text = "导出当天",
-                            modifier = Modifier
-                                .clickable(enabled = exportEnabled) {
-                                    exportDates(listOf(selectedDate))
-                                }
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            fontSize = 13.sp,
-                            color = if (exportEnabled) {
-                                MiuixTheme.colorScheme.primary
-                            } else {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
-                            },
-                        )
-                        IconButton(onClick = { refreshKey++ }, enabled = !loading && !busy) {
+                        IconButton(
+                            onClick = { exportDates(listOf(selectedDate)) },
+                            enabled = exportEnabled,
+                        ) {
+                            LineGlyphIcon(
+                                glyph = LineGlyph.Export,
+                                tint = if (exportEnabled) colors.primary else colors.textTertiary.copy(alpha = 0.4f),
+                                modifier = Modifier.semantics { contentDescription = "导出当天" },
+                                strokeWidth = 1.8.dp,
+                            )
+                        }
+                        IconButton(
+                            onClick = { refreshKey++ },
+                            enabled = !loading && !busy,
+                        ) {
                             LineGlyphIcon(
                                 glyph = LineGlyph.Refresh,
-                                tint = MiuixTheme.colorScheme.primary,
+                                tint = if (!loading && !busy) colors.primary else colors.textTertiary.copy(alpha = 0.4f),
                                 modifier = Modifier.semantics { contentDescription = "刷新日志" },
                                 strokeWidth = 2.dp,
                             )
@@ -357,122 +387,111 @@ fun ModuleLogScreen(
                     onDelete = { if (canExportSelected) confirmDelete = true },
                 )
             } else {
-                ListenerStatusCard(listener, loading, stateText, stateReadFailed)
+                ListenerStatusCard(listener, loading, stateText, stateReadFailed, rootStatus)
                 LogTabSelector(tab = tab, counts = counts, onSelect = { tab = it })
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "最近 7 天 · ${rangeLabel(window)}",
-                        fontSize = 11.5.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = "管理",
-                        modifier = Modifier
-                            .clickable {
-                                manageMode = true
-                                // 使用已校正到窗口内的日期，避免跨零点后带出窗口边界
-                                selectedEpochs = setOf(selectedDate.toEpochDay())
-                            }
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
-                }
-                DateStrip(
-                    window = window,
-                    today = today,
-                    selectedDate = selectedDate,
-                    logsByDay = logsByDay,
-                    onSelect = { selectedEpoch = it.toEpochDay() },
+                Text(
+                    text = "最近 7 天",
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "管理",
+                    modifier = Modifier
+                        .clickable {
+                            manageMode = true
+                            // 使用已校正到窗口内的日期，避免跨零点后带出窗口边界
+                            selectedEpochs = setOf(selectedDate.toEpochDay())
+                        }
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    fontSize = 12.5.sp,
+                    color = colors.primary,
+                )
+            }
+            DateStrip(
+                window = window,
+                today = today,
+                selectedDate = selectedDate,
+                logsByDay = logsByDay,
+                onSelect = { selectedEpoch = it.toEpochDay() },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日 " +
+                        "${weekdayLabel(selectedDate)} · 共 ${counts.total} 条",
+                    fontSize = 12.sp,
+                    color = colors.textPrimary,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (!isTaskTab && sessions.isNotEmpty()) {
                     Text(
-                        text = "${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日 " +
-                            "${weekdayLabel(selectedDate)} · 共 ${counts.total} 条",
+                        text = "${sessions.size} 项会话",
                         fontSize = 11.5.sp,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = "长按复制原文",
-                        fontSize = 10.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = colors.textTertiary,
                     )
                 }
-                if (readFailed && logsByDay.isNotEmpty()) {
-                    Text(
-                        text = "刷新失败，当前显示上次读取的记录",
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.error,
+            }
+            if (readFailed && logsByDay.isNotEmpty()) {
+                Text(
+                    text = "刷新失败，当前显示上次读取的记录",
+                    fontSize = 12.sp,
+                    color = colors.danger,
+                )
+            }
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                when {
+                    loading -> CenterHint("读取中…")
+                    isTaskTab && rows.isEmpty() -> EmptyDayState(
+                        date = selectedDate,
+                        tab = tab,
+                        readFailed = readFailed,
                     )
-                }
-                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    when {
-                        loading -> CenterHint("读取中…")
-                        isTaskTab && rows.isEmpty() -> EmptyDayState(
-                            date = selectedDate,
-                            tab = tab,
-                            readFailed = readFailed,
-                        )
-                        !isTaskTab && sessions.isEmpty() -> EmptyDayState(
-                            date = selectedDate,
-                            tab = tab,
-                            readFailed = readFailed,
-                        )
-                        isTaskTab && measured.isEmpty() -> CenterHint("读取中…")
-                        isTaskTab -> {
-                            val listState = rememberLazyListState()
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                state = listState,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                itemsIndexed(measured, contentType = { _, _ -> "log" }) { _, m ->
-                                    LogCard(m = m)
-                                }
+                    !isTaskTab && sessions.isEmpty() -> EmptyDayState(
+                        date = selectedDate,
+                        tab = tab,
+                        readFailed = readFailed,
+                    )
+                    isTaskTab && measured.isEmpty() -> CenterHint("读取中…")
+                    isTaskTab -> {
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            itemsIndexed(measured, contentType = { _, _ -> "log" }) { _, m ->
+                                LogCard(m = m)
                             }
                         }
-                        else -> {
-                            val listState = rememberLazyListState()
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                state = listState,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                itemsIndexed(sessions, key = { i, _ -> i }) { i, s ->
-                                    WifiSessionCard(
-                                        session = s,
-                                        isToday = selectedDate == LocalDate.now(),
-                                        expanded = expandedSession == i,
-                                        onToggle = {
-                                            expandedSession = if (expandedSession == i) null else i
-                                        },
-                                    )
-                                }
+                    }
+                    else -> {
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            itemsIndexed(sessions, key = { i, _ -> i }) { i, s ->
+                                WifiSessionCard(
+                                    session = s,
+                                    isToday = selectedDate == LocalDate.now(),
+                                    expanded = expandedSession == i,
+                                    onToggle = {
+                                        expandedSession = if (expandedSession == i) null else i
+                                    },
+                                )
                             }
                         }
                     }
                 }
-                Text(
-                    text = buildString {
-                        append("固定保留最近 7 天 · 更早记录自动清理")
-                        if (!isTaskTab && sessions.isNotEmpty()) {
-                            val rawCount = dayLogs?.wifiLines.orEmpty().size
-                            if (rawCount > sessions.size) {
-                                append(" · 共 $rawCount 条事件，聚合为 ${sessions.size} 项")
-                            }
-                        }
-                    },
-                    fontSize = 10.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+            }
             }
         }
     }
@@ -501,37 +520,45 @@ private fun cleanupOldExports(dir: File) {
 
 @Composable
 private fun CenterHint(text: String) {
+    val colors = LocalFreePPSColors.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
             text = text,
             modifier = Modifier.padding(24.dp),
             fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = colors.textSecondary,
         )
     }
 }
 
 @Composable
 private fun EmptyDayState(date: LocalDate, tab: LogTab, readFailed: Boolean) {
+    val colors = LocalFreePPSColors.current
     val title = when {
-        readFailed -> "无法读取日志，请检查 Root 权限后刷新"
+        readFailed -> "无法读取日志，请确认已授予 Root 权限后刷新"
         tab == LogTab.TASKS -> "${date.monthValue} 月 ${date.dayOfMonth} 日没有执行记录"
         else -> "${date.monthValue} 月 ${date.dayOfMonth} 日没有 WiFi 事件"
     }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            LineGlyphIcon(
+                glyph = LineGlyph.Info,
+                tint = colors.textTertiary,
+                iconSize = 28.dp,
+                strokeWidth = 1.6.dp,
+            )
             Text(
                 text = title,
-                modifier = Modifier.padding(horizontal = 24.dp),
+                modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),
                 fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = colors.textSecondary,
             )
             if (!readFailed) {
                 Text(
                     text = "切换日期或标签查看其他记录",
                     modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
                     fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                    color = colors.textTertiary,
                 )
             }
         }
@@ -572,28 +599,29 @@ private fun DateChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalFreePPSColors.current
     val hasData = counts.total > 0
     val background = when {
-        selected -> MiuixTheme.colorScheme.primary
-        isToday -> MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-        !hasData -> MiuixTheme.colorScheme.surfaceContainer
-        else -> MiuixTheme.colorScheme.surface
+        selected -> colors.primary
+        isToday -> colors.primary.copy(alpha = 0.12f)
+        !hasData -> colors.neutralContainer
+        else -> colors.card
     }
     val contentColor = when {
-        selected -> Color.White
-        isToday -> MiuixTheme.colorScheme.primary
-        !hasData -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
-        else -> MiuixTheme.colorScheme.onSurface
+        selected -> colors.onPrimary
+        isToday -> colors.primary
+        !hasData -> colors.textTertiary.copy(alpha = 0.7f)
+        else -> colors.textPrimary
     }
     val borderColor = when {
-        selected -> MiuixTheme.colorScheme.primary
-        isToday -> MiuixTheme.colorScheme.primary
-        hasData -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        selected -> colors.primary
+        isToday -> colors.primary
+        hasData -> colors.cardStroke
         else -> null
     }
     Column(
         modifier = modifier
-            .height(66.dp)
+            .height(64.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .then(
@@ -610,8 +638,8 @@ private fun DateChip(
     ) {
         Text(
             text = if (isToday) "今天" else weekdayShort(date),
-            fontSize = 9.sp,
-            color = contentColor.copy(alpha = if (isToday) 0.9f else 0.8f),
+            fontSize = 10.sp,
+            color = contentColor.copy(alpha = if (isToday) 0.9f else 0.85f),
         )
         Text(
             text = date.dayOfMonth.toString(),
@@ -621,8 +649,8 @@ private fun DateChip(
         )
         Text(
             text = if (hasData) "${counts.total} 条" else "0",
-            fontSize = 8.5.sp,
-            color = contentColor.copy(alpha = 0.8f),
+            fontSize = 10.sp,
+            color = contentColor.copy(alpha = 0.85f),
         )
     }
 }
@@ -640,10 +668,11 @@ private fun ColumnScope.ManageContent(
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     Text(
         text = "勾选要导出或删除的日期，操作按整天生效",
-        fontSize = 11.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        fontSize = 12.sp,
+        color = colors.textSecondary,
     )
     LazyColumn(
         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -662,8 +691,8 @@ private fun ColumnScope.ManageContent(
             Text(
                 text = "固定保留最近 7 天 · 导出保存为 TXT，删除按整天生效",
                 modifier = Modifier.padding(top = 4.dp),
-                fontSize = 10.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = 11.sp,
+                color = colors.textTertiary,
             )
         }
     }
@@ -674,8 +703,8 @@ private fun ColumnScope.ManageContent(
             } else {
                 "已选 ${selectedDates.size} 天 · 共 $selectedTotal 条记录"
             },
-            fontSize = 11.5.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            fontSize = 12.sp,
+            color = colors.textSecondary,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val enabled = selectedDates.isNotEmpty() && selectedTotal > 0 && !busy
@@ -684,15 +713,15 @@ private fun ColumnScope.ManageContent(
                 modifier = Modifier.weight(1f),
                 enabled = enabled,
             ) {
-                Text("导出 $selectedTotal 条", fontSize = 12.5.sp)
+                Text("导出 $selectedTotal 条", fontSize = 13.sp)
             }
             Button(
                 onClick = onDelete,
                 modifier = Modifier.weight(1f),
                 enabled = enabled,
-                colors = ButtonDefaults.buttonColors(Color(0xFFD64545), Color.White),
+                colors = ButtonDefaults.buttonColors(colors.danger, Color.White),
             ) {
-                Text("删除 $selectedTotal 条", fontSize = 12.5.sp)
+                Text("删除 $selectedTotal 条", fontSize = 13.sp)
             }
         }
     }
@@ -706,6 +735,7 @@ private fun ManageDayRow(
     checked: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     val hasData = counts.total > 0
     PlainCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(
@@ -717,26 +747,24 @@ private fun ManageDayRow(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (checked) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface
-                    )
+                    .background(if (checked) colors.primary else colors.card)
                     .border(
                         width = 1.dp,
                         color = if (checked) {
-                            MiuixTheme.colorScheme.primary
+                            colors.primary
                         } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
+                            colors.textTertiary.copy(alpha = 0.5f)
                         },
                         shape = CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (checked) {
-                    Text(
-                        text = "✓",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                    LineGlyphIcon(
+                        glyph = LineGlyph.Check,
+                        tint = colors.onPrimary,
+                        iconSize = 12.dp,
+                        strokeWidth = 1.8.dp,
                     )
                 }
             }
@@ -746,33 +774,29 @@ private fun ManageDayRow(
                         text = "${date.monthValue} 月 ${date.dayOfMonth} 日 ${weekdayLabel(date)}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = colors.textPrimary,
                     )
                     if (isToday) {
                         Text(
                             text = "今天",
                             modifier = Modifier.padding(start = 6.dp),
-                            fontSize = 9.5.sp,
-                            color = MiuixTheme.colorScheme.primary,
+                            fontSize = 10.sp,
+                            color = colors.primary,
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = if (hasData) "${counts.total} 条" else "无记录",
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = if (hasData) FontWeight.Bold else FontWeight.Normal,
-                        color = if (hasData) {
-                            MiuixTheme.colorScheme.onSurface
-                        } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        },
+                        color = if (hasData) colors.textPrimary else colors.textTertiary,
                     )
                 }
                 Text(
                     text = "执行 ${counts.taskCount} · WiFi ${counts.wifiCount}",
                     modifier = Modifier.padding(top = 2.dp),
-                    fontSize = 10.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp,
+                    color = colors.textSecondary,
                 )
             }
         }
@@ -788,14 +812,24 @@ private fun DeleteConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     val total = dates.sumOf { logsByDay[it]?.counts?.total ?: 0 }
-    AppDialog(
+    AppBottomSheet(
         show = true,
-        title = "删除 ${dates.size} 天的日志？",
-        summary = "删除后无法恢复",
-        onDismiss = onDismiss,
+        onDismiss = { if (!busy) onDismiss() },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SheetHeader(
+            title = "删除 ${dates.size} 天的日志？",
+            subtitle = "删除后无法恢复",
+            onClose = { if (!busy) onDismiss() },
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             dates.asReversed().forEach { date ->
                 val counts = logsByDay[date]?.counts ?: DayCounts.EMPTY
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -804,59 +838,49 @@ private fun DeleteConfirmDialog(
                             text = "${date.monthValue} 月 ${date.dayOfMonth} 日 ${weekdayLabel(date)}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = colors.textPrimary,
                         )
                         Text(
                             text = "执行 ${counts.taskCount} · WiFi ${counts.wifiCount}",
                             modifier = Modifier.padding(top = 2.dp),
-                            fontSize = 10.5.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            fontSize = 11.sp,
+                            color = colors.textSecondary,
                         )
                     }
                     Text(
                         text = "${counts.total} 条",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = colors.textPrimary,
                     )
                 }
             }
             Box(
                 modifier = Modifier.fillMaxWidth().height(0.5.dp)
-                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                    .background(colors.divider),
             )
             Text(
                 text = "合计 $total 条记录将被永久删除",
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFD64545),
+                color = colors.danger,
             )
             if (today in dates) {
                 Text(
                     text = "其中 ${today.monthValue} 月 ${today.dayOfMonth} 日是今天：删除后，" +
                         "新产生的执行与 WiFi 事件仍会继续记录。",
-                    fontSize = 10.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp,
+                    color = colors.textSecondary,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                ) {
-                    Text("取消", fontSize = 12.5.sp)
-                }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(Color(0xFFD64545), Color.White),
-                ) {
-                    Text(if (busy) "删除中…" else "删除", fontSize = 12.5.sp)
-                }
-            }
         }
+        SheetActions(
+            primaryText = if (busy) "删除中…" else "删除",
+            onPrimary = onConfirm,
+            onCancel = { if (!busy) onDismiss() },
+            primaryEnabled = !busy,
+            destructive = true,
+        )
     }
 }
 
@@ -866,6 +890,7 @@ private fun ManageTopBar(
     onCancel: () -> Unit,
     onSelectAll: () -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     Row(
         modifier = Modifier.fillMaxWidth().statusBarsPadding().height(64.dp)
             .padding(horizontal = 12.dp),
@@ -875,25 +900,25 @@ private fun ManageTopBar(
             text = "取消",
             modifier = Modifier
                 .clickable(onClick = onCancel)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             fontSize = 14.sp,
-            color = MiuixTheme.colorScheme.primary,
+            color = colors.primary,
         )
         Text(
             text = "已选 $selectedDays 天",
             modifier = Modifier.weight(1f),
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onBackground,
+            color = colors.textPrimary,
             textAlign = TextAlign.Center,
         )
         Text(
             text = "全选",
             modifier = Modifier
                 .clickable(onClick = onSelectAll)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             fontSize = 14.sp,
-            color = MiuixTheme.colorScheme.primary,
+            color = colors.primary,
         )
     }
 }
@@ -904,19 +929,21 @@ private fun ListenerStatusCard(
     loading: Boolean,
     stateText: String,
     stateReadFailed: Boolean,
+    rootStatus: RootStatus?,
 ) {
+    val colors = LocalFreePPSColors.current
     val color = when (listener) {
-        ListenerStatus.RUNNING -> Color(0xFF2E9E4F)
-        ListenerStatus.DISABLED, ListenerStatus.STOPPED -> Color(0xFFCC8500)
-        ListenerStatus.MODULE_MISSING, ListenerStatus.ROOT_UNAVAILABLE -> MiuixTheme.colorScheme.error
-        null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        ListenerStatus.RUNNING -> colors.success
+        ListenerStatus.DISABLED, ListenerStatus.STOPPED -> colors.warning
+        ListenerStatus.MODULE_MISSING, ListenerStatus.ROOT_UNAVAILABLE -> colors.danger
+        null -> colors.textTertiary
     }
     val text = when (listener) {
         ListenerStatus.RUNNING -> "事件监听运行中"
         ListenerStatus.DISABLED -> "模块已禁用或待移除"
         ListenerStatus.STOPPED -> "事件监听已停止"
         ListenerStatus.MODULE_MISSING -> "未安装 FreePPS 模块"
-        ListenerStatus.ROOT_UNAVAILABLE -> "无法获取 Root 权限"
+        ListenerStatus.ROOT_UNAVAILABLE -> rootStatus?.title ?: "未获取 Root 权限"
         null -> if (loading) "检测中…" else "无法读取监听状态"
     }
     val stateMap = remember(stateText) {
@@ -925,25 +952,64 @@ private fun ListenerStatusCard(
             .filter { it.size == 2 }
             .associate { it[0] to it[1] }
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val ssid = stateMap["current_ssid"]?.takeIf { it.isNotBlank() }
+    val bssid = stateMap["current_bssid"]?.takeIf { it.isNotBlank() }
+    val lastEvent = stateMap["last_event_time"]?.takeIf { it.isNotBlank() }
+    val detail = buildString {
+        if (ssid != null) {
+            append(if (listener == ListenerStatus.RUNNING) "当前 WiFi：" else "上次 WiFi：")
+            append(ssid)
+        }
+        if (bssid != null) {
+            if (isNotEmpty()) append(" · ")
+            append("BSSID ").append(bssid)
+        }
+    }
+    PlainCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = text,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (lastEvent != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "最近事件 $lastEvent",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
             }
-            if (stateReadFailed && listener == ListenerStatus.RUNNING) {
-                Text("无法读取最近的 WiFi 状态", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.error)
-            }
-            stateMap["current_ssid"]?.takeIf { it.isNotBlank() }?.let {
-                val label = if (listener == ListenerStatus.RUNNING) "当前 WiFi" else "上次记录的 WiFi"
-                Text("$label：$it", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            stateMap["current_bssid"]?.takeIf { it.isNotBlank() }?.let {
-                Text("BSSID：$it", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            stateMap["last_event_time"]?.takeIf { it.isNotBlank() }?.let {
-                Text("最近事件：$it", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            if (listener == ListenerStatus.ROOT_UNAVAILABLE) {
+                Text(
+                    text = rootStatus?.guidance
+                        ?: "请检查 KernelSU / Magisk / APatch 中 FreePPS 的授权后刷新",
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary,
+                )
+            } else if (stateReadFailed && listener == ListenerStatus.RUNNING) {
+                Text("无法读取最近的 WiFi 状态", fontSize = 11.5.sp, color = colors.danger)
+            } else if (detail.isNotEmpty()) {
+                Text(
+                    text = detail,
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -951,9 +1017,10 @@ private fun ListenerStatusCard(
 
 @Composable
 private fun LogTabSelector(tab: LogTab, counts: DayCounts, onSelect: (LogTab) -> Unit) {
+    val colors = LocalFreePPSColors.current
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(MiuixTheme.colorScheme.surface).padding(3.dp),
+            .background(colors.track).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         listOf(
@@ -964,16 +1031,16 @@ private fun LogTabSelector(tab: LogTab, counts: DayCounts, onSelect: (LogTab) ->
             val interactionSource = remember(item) { MutableInteractionSource() }
             Box(
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface)
+                    .background(if (selected) colors.selectedTab else colors.track)
                     .clickable(interactionSource = interactionSource, indication = null) { onSelect(item) }
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     fontSize = 12.5.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    color = if (selected) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) colors.textPrimary else colors.textSecondary,
                 )
             }
         }
@@ -993,7 +1060,7 @@ internal data class LogView(
     val badge: String,
     val title: String,
     val detail: String,
-    val accent: Color,
+    val accent: LogAccent,
 )
 
 /** 预测量完成的日志卡片：全部文字已排版，渲染只做 drawText。 */
@@ -1210,11 +1277,12 @@ private suspend fun measureChunked(
     density: Density,
     timeColor: Color,
     titleColor: Color,
+    accentColor: (LogAccent) -> Color,
     onProgress: (List<MeasuredLog>) -> Unit,
 ): List<MeasuredLog> = buildList {
     views.forEachIndexed { i, v ->
         if (i > 0 && i % 8 == 0) kotlinx.coroutines.yield()
-        add(measureLog(v, measurer, listWidthPx, density, timeColor, titleColor))
+        add(measureLog(v, measurer, listWidthPx, density, timeColor, titleColor, accentColor))
         if (size % 64 == 0) onProgress(toList())
     }
     onProgress(toList())
@@ -1228,12 +1296,14 @@ private fun measureLog(
     density: Density,
     timeColor: Color,
     titleColor: Color,
+    accentColor: (LogAccent) -> Color,
 ): MeasuredLog {
-    val padStart = with(density) { 16.dp.toPx() }
+    val padStart = with(density) { 18.dp.toPx() }
     val padEnd = with(density) { 12.dp.toPx() }
     val padV = with(density) { 8.dp.toPx() }
     val gap = with(density) { 8.dp.toPx() }
     val detailGap = with(density) { 2.dp.toPx() }
+    val accent = accentColor(v.accent)
     val contentW = (listWidthPx - padStart - padEnd).toInt().coerceAtLeast(1)
     val timeL = measurer.measure(
         text = AnnotatedString(v.time),
@@ -1245,7 +1315,7 @@ private fun measureLog(
     )
     val badgeL = measurer.measure(
         text = AnnotatedString(v.badge),
-        style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = v.accent),
+        style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = accent),
         constraints = Constraints(maxWidth = contentW),
         maxLines = 1,
         softWrap = false,
@@ -1270,12 +1340,12 @@ private fun measureLog(
         )
     } else null
     val heightPx = padV * 2 + headerH + if (detailL != null) detailGap + detailL.size.height else 0f
-    return MeasuredLog(v.raw, v.accent, timeL, badgeL, titleL, detailL, headerH, heightPx)
+    return MeasuredLog(v.raw, accent, timeL, badgeL, titleL, detailL, headerH, heightPx)
 }
 
 internal fun buildLogView(line: String, isTask: Boolean): LogView {
     val f = line.split('|')
-    if (f.size != 6) return LogView(line, "", "原文", "未识别的日志格式", line, Color(0xFF9AA1AB))
+    if (f.size != 6) return LogView(line, "", "原文", "未识别的日志格式", line, LogAccent.NEUTRAL)
     if (isTask) {
         val name = ModuleConfigExporter.decodeField(f[1]).ifBlank { "任务" }
         val trigger = when (f[2]) {
@@ -1304,7 +1374,7 @@ internal fun buildLogView(line: String, isTask: Boolean): LogView {
             badge = badge,
             title = name,
             detail = listOf(trigger, action, reason).filter { it.isNotEmpty() }.joinToString(" · "),
-            accent = if (executed) Color(0xFF2E9E4F) else Color(0xFF9AA1AB),
+            accent = if (executed) LogAccent.SUCCESS else LogAccent.NEUTRAL,
         )
     }
     val time = LogPaths.formatClock(line) ?: f[0]
@@ -1320,10 +1390,10 @@ internal fun buildLogView(line: String, isTask: Boolean): LogView {
         else -> event
     }
     val accent = when (event) {
-        "CONNECT" -> Color(0xFF2E9E4F)
-        "ROAM" -> Color(0xFF1E88E5)
-        "DISCONNECT" -> Color(0xFF9AA1AB)
-        else -> Color(0xFF9AA1AB)
+        "CONNECT" -> LogAccent.SUCCESS
+        "ROAM" -> LogAccent.INFO
+        "DISCONNECT" -> LogAccent.NEUTRAL
+        else -> LogAccent.NEUTRAL
     }
     val title = ssid.ifBlank { "WiFi 事件" }
     val detail = buildString {
@@ -1399,20 +1469,23 @@ private fun WifiSessionCard(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val hasActions = session.events.any { it.actions.isNotBlank() }
     val accent = when {
-        session.orphan -> Color(0xFF9AA1AB)
-        hasActions -> Color(0xFF1E88E5)
-        else -> Color(0xFF2E9E4F)
+        session.orphan -> colors.neutral
+        hasActions -> colors.info
+        else -> colors.success
     }
     val expandable = !session.orphan
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .clip(shape)
+            .background(colors.card)
+            .border(1.dp, colors.cardStroke, shape)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1422,17 +1495,29 @@ private fun WifiSessionCard(
                     val text = if (session.events.size > 1) "已复制整组日志" else "已复制该条日志"
                     Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
                 },
-            ),
+            )
+            .animateContentSize(tween(180)),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(accent))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            // 柱形状态条：左侧内缩 4dp、宽 4dp、上下 12dp、圆角 2dp
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 左侧标题区占满剩余宽度：SSID 单行省略，地点名紧随其后
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1444,40 +1529,49 @@ private fun WifiSessionCard(
                                 session.ssid.ifBlank { "WiFi 事件" }
                             },
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (session.placeLabel.isNotBlank()) {
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = session.placeLabel,
-                                fontSize = 11.5.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.infoSoft)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = session.placeLabel,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onInfoSoft,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    if (expandable) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(modifier = Modifier.width(16.dp), contentAlignment = Alignment.CenterEnd) {
+                            LineGlyphIcon(
+                                glyph = if (expanded) LineGlyph.ChevronDown else LineGlyph.ChevronRight,
+                                tint = colors.textTertiary,
+                                iconSize = 16.dp,
+                                strokeWidth = 1.6.dp,
                             )
                         }
                     }
-                    // 展开箭头固定在卡片右侧同一位置
-                    if (expandable) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (expanded) "⌄" else "›",
-                            fontSize = 15.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.width(16.dp),
-                        )
-                    }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = sessionTimeLine(session, isToday),
                     fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1485,7 +1579,7 @@ private fun WifiSessionCard(
                 Text(
                     text = sessionSummary(session),
                     fontSize = 11.5.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1495,7 +1589,7 @@ private fun WifiSessionCard(
                             .fillMaxWidth()
                             .padding(top = 8.dp, bottom = 4.dp)
                             .height(1.dp)
-                            .background(MiuixTheme.colorScheme.dividerLine),
+                            .background(colors.divider),
                     )
                     session.events.forEach { ev ->
                         Row(
@@ -1506,14 +1600,14 @@ private fun WifiSessionCard(
                                 text = ev.time,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.5.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = colors.textSecondary,
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = wifiEventLabel(ev.event),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = wifiEventColor(ev.event),
+                                color = wifiEventColor(ev.event, colors),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             val bssid = shortBssid(ev.bssid)
@@ -1524,7 +1618,7 @@ private fun WifiSessionCard(
                                 text = detail,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -1534,11 +1628,32 @@ private fun WifiSessionCard(
                                 Text(
                                     text = ev.actions,
                                     fontSize = 10.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    color = colors.textSecondary,
                                     maxLines = 1,
                                 )
                             }
                         }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onToggle)
+                            .padding(top = 6.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "收起",
+                            fontSize = 11.sp,
+                            color = colors.primary,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        LineGlyphIcon(
+                            glyph = LineGlyph.ChevronUp,
+                            tint = colors.primary,
+                            iconSize = 12.dp,
+                            strokeWidth = 1.6.dp,
+                        )
                     }
                 }
             }
@@ -1553,25 +1668,27 @@ private fun wifiEventLabel(event: String): String = when (event) {
     else -> event
 }
 
-private fun wifiEventColor(event: String): Color = when (event) {
-    "CONNECT" -> Color(0xFF2E9E4F)
-    "ROAM" -> Color(0xFF1E88E5)
-    "DISCONNECT" -> Color(0xFF9AA1AB)
-    else -> Color(0xFF9AA1AB)
+private fun wifiEventColor(event: String, colors: FreePPSSemanticColors): Color = when (event) {
+    "CONNECT" -> colors.success
+    "ROAM" -> colors.info
+    "DISCONNECT" -> colors.neutral
+    else -> colors.neutral
 }
 
 @Composable
 private fun LogCard(m: MeasuredLog) {
+    val colors = LocalFreePPSColors.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val heightDp = with(LocalDensity.current) { m.heightPx.toDp() }
-    // 单 Canvas 卡片：圆角底色 + 4dp 色条 + 已排版文字，全部纯绘制。
-    // 长按复制原始日志行（管道分隔原格式，便于粘贴排查）；
-    // indication=null 且不收集交互，只留一个指针输入节点。
+    val shape = RoundedCornerShape(16.dp)
+    // 单 Canvas 卡片：圆角底色 + 4dp 内缩圆角柱形状态条 + 已排版文字。
+    // 长按复制原始日志行（管道分隔原格式，便于粘贴排查）。
     Canvas(
         modifier = Modifier.fillMaxWidth().height(heightDp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .clip(shape)
+            .background(colors.card)
+            .border(1.dp, colors.cardStroke, shape)
             .semantics {
                 text = AnnotatedString(
                     listOfNotNull(m.time, m.badge, m.title, m.detail)
@@ -1590,10 +1707,20 @@ private fun LogCard(m: MeasuredLog) {
                 },
             ),
     ) {
-        val padStart = 16.dp.toPx()
+        val padStart = 18.dp.toPx()
         val padTop = 8.dp.toPx()
         val gap = 8.dp.toPx()
-        drawRect(color = m.accent, size = Size(4.dp.toPx(), size.height))
+        // 柱形状态条：左侧内缩 4dp、宽 4dp、上下 12dp、圆角 2dp
+        val barInset = 4.dp.toPx()
+        val barWidth = 4.dp.toPx()
+        val barVertical = 12.dp.toPx()
+        val barRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        drawRoundRect(
+            color = m.accent,
+            topLeft = Offset(barInset, barVertical),
+            size = Size(barWidth, (size.height - barVertical * 2f).coerceAtLeast(barWidth)),
+            cornerRadius = barRadius,
+        )
         // 标题行三段按原 Row 的 CenterVertically 语义垂直居中
         drawText(m.time, topLeft = Offset(padStart, padTop + (m.headerHeightPx - m.time.size.height) / 2f))
         val badgeX = padStart + m.time.size.width + gap

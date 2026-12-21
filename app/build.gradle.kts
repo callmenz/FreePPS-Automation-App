@@ -24,8 +24,8 @@ android {
         applicationId = "me.freepps.tile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20261216
-        versionName = "1.7.2"
+        versionCode = 2026122118
+        versionName = "1.7.6.122118"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
@@ -118,6 +118,7 @@ dependencies {
 
     implementation("androidx.core:core-ktx:1.15.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
 }

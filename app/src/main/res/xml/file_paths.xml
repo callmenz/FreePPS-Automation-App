@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 只暴露缓存目录下的导出文件；文件名由 App 生成。 -->
+<!-- 只暴露日志导出与经校验的 APK 更新缓存；路径由 App 固定生成。 -->
 <paths>
     <cache-path name="exports" path="exports/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

@@ -22,6 +22,9 @@
     <string name="toggle_status">切换状态</string>
     <string name="pps_locked">✅锁定PPS支持⚡</string>
     <string name="pps_paused">⏸️PPS已暂停💤</string>
+    <string name="pps_toggle_failed">切换失败：请检查 Root 授权</string>
+    <string name="pps_module_disabled">模块已被管理器禁用</string>
+    <string name="pps_module_missing">未检测到 FreePPS 模块</string>
     <string name="pps_state_unavailable">无法读取 PPS 状态</string>
     <string name="freepps_status">FreePPS 状态</string>
     <string name="toggle">切换</string>
@@ -37,6 +40,17 @@
     <string name="open_source_license">开源许可</string>
     <string name="license">许可证</string>
     <string name="view_license">查看项目开源许可证</string>
+    <string name="about_me">我的信息</string>
+    <string name="about_maintainer_summary">GitHub · %1$s · 修改作者</string>
+    <string name="about_maintainer_avatar_desc">修改作者头像</string>
+    <string name="about_modified_project">修改项目（App）</string>
+    <string name="about_companion_module">配套模块（Root）</string>
+    <string name="about_upstream_author">上游作者</string>
+    <string name="about_original_author_summary">%1$s · 原项目作者</string>
+    <string name="about_app_license">App 许可证</string>
+    <string name="about_module_license">模块许可证</string>
+    <string name="about_version_format">版本 %1$s · Apache-2.0</string>
+    <string name="about_local_only">仅在本机运行，不收集或上传数据</string>
     <string name="permission_info">权限信息</string>
     <string name="notification_permission">通知权限</string>
     <string name="not_granted">未授予</string>

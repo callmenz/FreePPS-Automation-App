@@ -7,6 +7,9 @@ import me.freepps.tile.model.TaskAction
 import me.freepps.tile.model.TaskTrigger
 import me.freepps.tile.model.TaskUiModel
 import me.freepps.tile.model.ThemeMode
+import me.freepps.tile.util.PpsState
+import me.freepps.tile.util.RootStatus
+import me.freepps.tile.util.UpdateTarget
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,6 +32,18 @@ object AppPreferences {
     private const val KEY_MANUAL_PROTECT = "manual_protect_seconds"
     private const val KEY_PLACES_BACKUP = "places_corrupt_backup"
     private const val KEY_TASKS_BACKUP = "tasks_corrupt_backup"
+    private const val KEY_CACHED_PPS_STATE = "cached_pps_state"
+    private const val KEY_CACHED_PPS_STATE_AT = "cached_pps_state_at"
+    private const val KEY_CACHED_ROOT_STATUS = "cached_root_status"
+    private const val KEY_CACHED_ROOT_AT = "cached_root_at"
+    private const val KEY_AUTO_UPDATE_CHECK_DAY = "auto_update_check_day"
+    private const val KEY_IGNORED_APP_UPDATE = "ignored_app_update_tag"
+    private const val KEY_IGNORED_MODULE_UPDATE = "ignored_module_update_tag"
+
+    private const val CACHED_PPS_STATE_TTL_MS = 24L * 60 * 60 * 1000
+    private const val CACHED_ROOT_TTL_MS = 5L * 60 * 1000
+
+    private val updateCheckLock = Any()
 
     private const val DEFAULT_MANUAL_PROTECT = 60
 
@@ -53,6 +68,80 @@ object AppPreferences {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_NOTIFICATION_ENABLED, enabled).apply()
     }
+
+    // ---- 首页状态首帧缓存：冷启动先显示上次确认的状态，后台再校验 ----
+
+    fun loadCachedPpsState(
+        context: Context,
+        maxAgeMs: Long = CACHED_PPS_STATE_TTL_MS,
+    ): PpsState? {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val name = prefs.getString(KEY_CACHED_PPS_STATE, null) ?: return null
+        val at = prefs.getLong(KEY_CACHED_PPS_STATE_AT, 0L)
+        if (at <= 0L || System.currentTimeMillis() - at > maxAgeMs) return null
+        val state = runCatching { PpsState.valueOf(name) }.getOrNull() ?: return null
+        return state.takeUnless { it == PpsState.CHECKING }
+    }
+
+    fun saveCachedPpsState(context: Context, state: PpsState) {
+        // 只缓存稳定可复用结果；ROOT_UNAVAILABLE/UNKNOWN 属瞬时或未知态，避免下次打开误闪红卡。
+        if (state != PpsState.LOCKED &&
+            state != PpsState.PAUSED &&
+            state != PpsState.DISABLED &&
+            state != PpsState.MODULE_MISSING
+        ) return
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CACHED_PPS_STATE, state.name)
+            .putLong(KEY_CACHED_PPS_STATE_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** 读取上次的 Root 检测结论（含失败原因），仅用于冷启动首帧，5 分钟后过期。 */
+    fun loadCachedRootStatus(
+        context: Context,
+        maxAgeMs: Long = CACHED_ROOT_TTL_MS,
+    ): RootStatus? {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val name = prefs.getString(KEY_CACHED_ROOT_STATUS, null) ?: return null
+        val at = prefs.getLong(KEY_CACHED_ROOT_AT, 0L)
+        if (at <= 0L || System.currentTimeMillis() - at > maxAgeMs) return null
+        return runCatching { RootStatus.valueOf(name) }.getOrNull()
+    }
+
+    fun saveCachedRootStatus(context: Context, status: RootStatus) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CACHED_ROOT_STATUS, status.name)
+            .putLong(KEY_CACHED_ROOT_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Claims the automatic update check for a local-calendar day before network work begins. */
+    fun claimAutomaticUpdateCheck(context: Context, localDay: String): Boolean =
+        synchronized(updateCheckLock) {
+            val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            val lastDay = prefs.getString(KEY_AUTO_UPDATE_CHECK_DAY, null)
+            if (!shouldClaimAutomaticUpdateCheck(lastDay, localDay)) return@synchronized false
+            prefs.edit().putString(KEY_AUTO_UPDATE_CHECK_DAY, localDay).commit()
+        }
+
+    fun loadIgnoredUpdateTag(context: Context, target: UpdateTarget): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(ignoredUpdateKey(target), null)
+
+    fun saveIgnoredUpdateTag(context: Context, target: UpdateTarget, tag: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(ignoredUpdateKey(target), tag).apply()
+    }
+
+    private fun ignoredUpdateKey(target: UpdateTarget): String = when (target) {
+        UpdateTarget.APP -> KEY_IGNORED_APP_UPDATE
+        UpdateTarget.MODULE -> KEY_IGNORED_MODULE_UPDATE
+    }
+
+    internal fun shouldClaimAutomaticUpdateCheck(lastDay: String?, localDay: String): Boolean =
+        localDay.isNotBlank() && lastDay != localDay
 
     // ---- 配置同步元数据 ----
 

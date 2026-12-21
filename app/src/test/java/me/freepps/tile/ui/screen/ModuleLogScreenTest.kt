@@ -1,11 +1,27 @@
 package me.freepps.tile.ui.screen
 
+import me.freepps.tile.ui.theme.LogAccent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModuleLogScreenTest {
+    @Test
+    fun logAccentRolesMatchStatusBars() {
+        val executed = buildLogView("07:00|上班|TIME|EXECUTED|LOCK|", isTask = true)
+        val skipped = buildLogView("07:01|上班|TIME|SKIPPED|LOCK|already", isTask = true)
+        val connect = buildLogView("07:02|CONNECT|OfficeWiFi|||", isTask = false)
+        val roam = buildLogView("07:03|ROAM|OfficeWiFi|||", isTask = false)
+        val disconnect = buildLogView("07:04|DISCONNECT|OfficeWiFi|||", isTask = false)
+
+        assertEquals(LogAccent.SUCCESS, executed.accent)
+        assertEquals(LogAccent.NEUTRAL, skipped.accent)
+        assertEquals(LogAccent.SUCCESS, connect.accent)
+        assertEquals(LogAccent.INFO, roam.accent)
+        assertEquals(LogAccent.NEUTRAL, disconnect.accent)
+    }
+
     @Test
     fun wifiFieldsDecodeOnceAndLongPressKeepsTheOriginalLine() {
         val older = "07:00|DISCONNECT|旧网络|||"

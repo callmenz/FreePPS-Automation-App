@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,9 +50,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.freepps.tile.model.PlaceUiModel
 import me.freepps.tile.model.TaskUiModel
+import me.freepps.tile.ui.component.LineGlyph
+import me.freepps.tile.ui.component.LineGlyphIcon
 import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
 import me.freepps.tile.ui.component.TaskCard
+import me.freepps.tile.ui.theme.LocalFreePPSColors
+import me.freepps.tile.ui.theme.accentColor
 import me.freepps.tile.util.ModuleLogStore
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -63,7 +68,6 @@ fun TasksScreen(
     onToggle: (TaskUiModel, Boolean) -> Unit,
     onDelete: (TaskUiModel, Int) -> Unit,
     onEdit: (TaskUiModel) -> Unit,
-    onAdd: () -> Unit,
     onOpenLogs: () -> Unit,
     refreshKey: Int = 0,
 ) {
@@ -111,14 +115,6 @@ fun TasksScreen(
             )
         }
 
-        item {
-            Text(
-                text = "自动任务由模块按 WiFi 事件和本地时间触发",
-                fontSize = 11.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-
         itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
             val place = placeById[task.placeId]
             SwipeTaskRow(
@@ -131,67 +127,84 @@ fun TasksScreen(
         }
 
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer)
-                    .clickable(onClick = onAdd)
-                    .padding(vertical = 13.dp),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                SectionTitle("最近执行")
+                Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "＋ 新建任务",
-                    fontSize = 14.sp,
-                    color = MiuixTheme.colorScheme.primary,
+                    text = if (recentLoading) "" else "共 ${recent.size} 条",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
 
         item {
-            Text(
-                text = "左滑任务卡可删除（需滑过卡片宽度的 60%）",
-                modifier = Modifier.fillMaxWidth(),
-                fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-
-        item { SectionTitle("最近执行") }
-
-        item {
+            val colors = LocalFreePPSColors.current
             PlainCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     when {
                         recentLoading -> Text(
                             text = "正在读取最近的执行记录…",
                             fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = colors.textSecondary,
                         )
                         recentFailed -> Text(
                             text = "无法读取最近的执行记录",
                             fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.error,
+                            color = colors.danger,
                         )
                         recent.isEmpty() -> Text(
                             text = "还没有执行记录",
                             fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = colors.textSecondary,
                         )
-                        else -> recent.forEach { item -> RecentExecutionRow(item) }
+                        else -> {
+                            var lastDate: LocalDate? = null
+                            recent.forEachIndexed { index, item ->
+                                if (item.date != lastDate) {
+                                    if (index > 0) Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "%02d-%02d".format(
+                                            item.date.monthValue,
+                                            item.date.dayOfMonth,
+                                        ),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.textTertiary,
+                                    )
+                                    lastDate = item.date
+                                }
+                                RecentExecutionRow(item)
+                            }
+                        }
                     }
-                    Text(
-                        text = "查看全部日志（按天） ›",
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(onClick = onOpenLogs)
-                            .padding(vertical = 4.dp),
-                        fontSize = 11.5.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "查看全部日志（按天）",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        LineGlyphIcon(
+                            glyph = LineGlyph.ChevronRight,
+                            tint = colors.primary,
+                            iconSize = 14.dp,
+                            strokeWidth = 1.6.dp,
+                        )
+                    }
                 }
             }
         }
@@ -203,7 +216,9 @@ private data class RecentExecution(val date: LocalDate, val view: LogView)
 
 @Composable
 private fun RecentExecutionRow(item: RecentExecution) {
+    val colors = LocalFreePPSColors.current
     val view = item.view
+    val accent = colors.accentColor(view.accent)
     val dateTime = "%02d-%02d %s".format(
         item.date.monthValue,
         item.date.dayOfMonth,
@@ -212,18 +227,16 @@ private fun RecentExecutionRow(item: RecentExecution) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MiuixTheme.colorScheme.surface)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .fillMaxHeight()
+                .height(32.dp)
                 .clip(RoundedCornerShape(1.5.dp))
-                .background(view.accent),
+                .background(accent),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -237,19 +250,20 @@ private fun RecentExecutionRow(item: RecentExecution) {
                     text = dateTime,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.5.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = colors.textSecondary,
                 )
                 Text(
                     text = view.badge,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = view.accent,
+                    color = accent,
                 )
                 Text(
                     text = view.title,
                     modifier = Modifier.weight(1f),
                     fontSize = 12.5.sp,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -258,7 +272,7 @@ private fun RecentExecutionRow(item: RecentExecution) {
                 Text(
                     text = view.detail,
                     fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -275,6 +289,7 @@ private fun SwipeTaskRow(
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     val scope = rememberCoroutineScope()
     var rowWidth by remember(task.id) { mutableFloatStateOf(0f) }
     var offsetX by remember(task.id) { mutableFloatStateOf(0f) }
@@ -315,13 +330,13 @@ private fun SwipeTaskRow(
                     }
                 }
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFFFF3B30))
+                .background(colors.danger)
                 .padding(end = 24.dp),
             contentAlignment = Alignment.CenterEnd,
         ) {
             Text(
                 text = "删除",
-                color = Color.White,
+                color = colors.onPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )

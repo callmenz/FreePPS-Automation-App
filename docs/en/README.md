@@ -100,12 +100,19 @@ gradle :app:assembleDebug
 gradle :app:testDebugUnitTest
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Running tests offline also needs a local cache of `junit:junit:4.13.2`.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Running tests offline also needs local caches of `junit:junit:4.13.2` and `org.json:json:20240303`.
 
 ### Packages and signing
 
 - Release builds use `me.freepps.tile` and require a complete local `keystore.properties` at the repository root. Keep signing configuration and keys out of version control.
 - Debug builds use `me.freepps.tile.dev` and can coexist with release. The two apps keep separate local settings and operate the same module.
+
+### GitHub Releases
+
+- Release tags must exactly match `<versionCode>-<versionName>`, for example `2026121705-1.7.6.121705`. The workflow checks the tag against `app/build.gradle.kts` and the final APK metadata.
+- Pushing a matching version tag builds and publishes a Release. Manually running the `Release` workflow from `main` with the same tag creates a draft Release for the checked-out `main` commit.
+- Configure these repository Actions secrets: `FREEPPS_RELEASE_KEYSTORE_BASE64`, `FREEPPS_RELEASE_STORE_PASSWORD`, `FREEPPS_RELEASE_KEY_ALIAS` and `FREEPPS_RELEASE_KEY_PASSWORD`. Keep the Base64 keystore on one line. The signing key is written to a temporary file for the build and removed afterward.
+- Each Release includes the signed `FreePPS-App_v<versionName>.apk` and a matching `.sha256` sidecar. The signing key must remain the same as previous official builds or Android will reject in-place upgrades.
 
 ### Debug CLI v2
 

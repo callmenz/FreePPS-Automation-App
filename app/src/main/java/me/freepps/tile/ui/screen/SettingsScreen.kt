@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,8 +25,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.freepps.tile.model.ThemeMode
+import me.freepps.tile.R
 import me.freepps.tile.ui.component.PlainCard
 import me.freepps.tile.ui.component.SectionTitle
+import me.freepps.tile.ui.theme.LocalFreePPSColors
 import me.freepps.tile.util.NotificationAccess
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
@@ -42,15 +46,25 @@ fun SettingsScreen(
     notificationAccess: NotificationAccess,
     onNotificationEnabledChange: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    updateSummary: String,
     onModuleLog: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val colors = LocalFreePPSColors.current
     // binder 查询只作一次，避免每次重组都跨进程取包信息
     val versionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty()
+    }
+    val onNotificationRequest: (Boolean) -> Unit = { enabled ->
+        if (notificationAccess == NotificationAccess.ALLOWED) {
+            onNotificationEnabledChange(enabled)
+        } else {
+            onOpenNotificationSettings()
+        }
     }
 
     LazyColumn(
@@ -99,13 +113,11 @@ fun SettingsScreen(
                             "状态通知已关闭，磁贴仍可使用"
                         }
                     },
-                    onClick = if (notificationAccess == NotificationAccess.ALLOWED) {
-                        { onNotificationEnabledChange(!notificationEnabled) }
-                    } else onOpenNotificationSettings,
+                    onClick = { onNotificationRequest(!notificationEnabled) },
                     endActions = {
                         Switch(
                             checked = notificationEnabled,
-                            onCheckedChange = onNotificationEnabledChange,
+                            onCheckedChange = onNotificationRequest,
                         )
                     },
                 )
@@ -126,6 +138,18 @@ fun SettingsScreen(
                             onCheckedChange = onTravelModeChange,
                         )
                     },
+                )
+            }
+        }
+
+        item { SectionTitle("更新") }
+
+        item {
+            PlainCard {
+                BasicComponent(
+                    title = context.getString(R.string.update_settings_title),
+                    summary = updateSummary,
+                    onClick = onCheckUpdates,
                 )
             }
         }
@@ -164,14 +188,6 @@ fun SettingsScreen(
             }
         }
 
-        item {
-            Text(
-                text = "模块按设定时间和 WiFi 事件执行自动任务。Root 权限可在首页查看与刷新。",
-                modifier = Modifier.fillMaxWidth(),
-                fontSize = 11.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
     }
 }
 
@@ -180,34 +196,33 @@ private fun ThemeModeSelector(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val colors = LocalFreePPSColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(MiuixTheme.colorScheme.surface)
+            .background(colors.track)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         themeTabs.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        if (selected) MiuixTheme.colorScheme.surfaceContainer
-                        else MiuixTheme.colorScheme.surface
-                    )
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 9.dp),
+                    .background(if (selected) colors.selectedTab else colors.track)
+                    .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    color = if (selected) MiuixTheme.colorScheme.onSurface
-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) colors.textPrimary else colors.textSecondary,
                 )
             }
         }

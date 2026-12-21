@@ -100,12 +100,19 @@ gradle :app:assembleDebug
 gradle :app:testDebugUnitTest
 ```
 
-Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。离线运行测试还需要本地缓存 `junit:junit:4.13.2`。
+Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。离线运行测试还需要本地缓存 `junit:junit:4.13.2` 和 `org.json:json:20240303`。
 
 ### 包名与签名
 
 - Release 使用 `me.freepps.tile`，要求仓库根目录有完整的本地 `keystore.properties`。签名配置和密钥不要提交。
 - Debug 使用 `me.freepps.tile.dev`，可与正式版共存。两套 App 有各自的本地设置，操作同一个模块。
+
+### GitHub Release
+
+- 发布标签必须严格为 `<versionCode>-<versionName>`，例如 `2026121705-1.7.6.121705`；工作流会对照 `app/build.gradle.kts` 校验标签和最终 APK 元数据。
+- 推送匹配版本的标签会构建并发布 Release；从 `main` 手动运行 `Release` 工作流并输入相同标签，会为当前 `main` 提交创建草稿 Release。
+- 仓库 Actions secrets 需要配置 `FREEPPS_RELEASE_KEYSTORE_BASE64`、`FREEPPS_RELEASE_STORE_PASSWORD`、`FREEPPS_RELEASE_KEY_ALIAS`、`FREEPPS_RELEASE_KEY_PASSWORD`。Base64 密钥文件保持单行；私钥只在构建作业临时落盘并在结束时清理。
+- Release 附带已签名的 `FreePPS-App_v<versionName>.apk` 与同名 `.sha256` 校验文件。签名密钥需与既有正式版保持一致，否则 Android 会拒绝覆盖安装。
 
 <a id="debug-cli-v2"></a>
 

@@ -2,6 +2,7 @@ package me.freepps.tile.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
@@ -35,9 +36,12 @@ fun FreePPSTheme(
         }
     }
 
-    MiuixTheme(
-        controller = controller
-    ) {
-        content()
+    val colors = if (darkTheme) DarkFreePPSColors else LightFreePPSColors
+    CompositionLocalProvider(LocalFreePPSColors provides colors) {
+        MiuixTheme(
+            controller = controller
+        ) {
+            content()
+        }
     }
 }

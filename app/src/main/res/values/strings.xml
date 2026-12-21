@@ -40,6 +40,17 @@
     <string name="open_source_license">Open Source License</string>
     <string name="license">License</string>
     <string name="view_license">View Project License</string>
+    <string name="about_me">My Info</string>
+    <string name="about_maintainer_summary">GitHub · %1$s · Maintainer</string>
+    <string name="about_maintainer_avatar_desc">Maintainer Avatar</string>
+    <string name="about_modified_project">Modified Project (App)</string>
+    <string name="about_companion_module">Companion Module (Root)</string>
+    <string name="about_upstream_author">Original Author</string>
+    <string name="about_original_author_summary">%1$s · Original Author</string>
+    <string name="about_app_license">App License</string>
+    <string name="about_module_license">Module License</string>
+    <string name="about_version_format">Version %1$s · Apache-2.0</string>
+    <string name="about_local_only">Runs locally only; no data is collected or uploaded</string>
     <string name="permission_info">Permission Info</string>
     <string name="notification_permission">Notification Permission</string>
     <string name="not_granted">Not Granted</string>

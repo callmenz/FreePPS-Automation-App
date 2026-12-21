@@ -14,7 +14,10 @@ import android.service.quicksettings.TileService
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import me.freepps.tile.data.AppPreferences
 import me.freepps.tile.util.NotificationState
+import me.freepps.tile.util.PpsState
+import me.freepps.tile.util.RootStatus
 import me.freepps.tile.util.RootUtils
 import java.text.SimpleDateFormat
 import java.util.*
@@ -27,6 +30,7 @@ class RunFreePPSTileService : TileService() {
         val disabled: Boolean,
         val missing: Boolean = false,
         val readFailed: Boolean = false,
+        val readFailedMessage: String? = null,
     )
 
     private val prefsFileName = "tile_prefs"
@@ -85,12 +89,21 @@ class RunFreePPSTileService : TileService() {
                         applyState(state, showToast = true)
                     } else if (receipt.startsWith("ERR|disabled")) {
                         showToast(getString(R.string.pps_module_disabled))
+                    } else if (receipt.startsWith("ERR|module_missing")) {
+                        showToast(getString(R.string.pps_module_missing))
                     } else {
                         showToast(getString(R.string.pps_toggle_failed))
                     }
                 }.onFailure { e ->
                     Log.e("toggle", "Failed to toggle FreePPS", e)
-                    showToast(getString(R.string.pps_toggle_failed))
+                    val rootError = e as? RootUtils.RootAccessException
+                    if (rootError != null) {
+                        // 不再统一提示“请检查 Root 授权”：直接说明是未安装 su / 被拒绝 / 等待授权超时
+                        saveRootStatus(rootError.status)
+                        showToast(rootError.message ?: rootError.status.message)
+                    } else {
+                        showToast(getString(R.string.pps_toggle_failed))
+                    }
                 }
                 if (stopId >= 0) stopSelf(stopId)
             }
@@ -102,7 +115,7 @@ class RunFreePPSTileService : TileService() {
         val message = when {
             state.missing -> getString(R.string.pps_module_missing)
             state.disabled -> getString(R.string.pps_module_disabled)
-            state.readFailed -> getString(R.string.pps_state_unavailable)
+            state.readFailed -> state.readFailedMessage ?: getString(R.string.pps_state_unavailable)
             locked -> getString(R.string.pps_locked)
             else -> getString(R.string.pps_paused)
         }
@@ -111,6 +124,15 @@ class RunFreePPSTileService : TileService() {
         // 持久化、广播与通知都不依赖 qsTile：冷启动（SystemUI 未绑定）时也必须生效
         saveTileState(tileState, getCurrentTime())
         saveStatusMessage(message)
+        if (!state.readFailed) {
+            val cached = when {
+                state.missing -> PpsState.MODULE_MISSING
+                state.disabled -> PpsState.DISABLED
+                locked -> PpsState.LOCKED
+                else -> PpsState.PAUSED
+            }
+            AppPreferences.saveCachedPpsState(this, cached)
+        }
         broadcastStateChanged(state)
         if (showToast) {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -136,8 +158,16 @@ class RunFreePPSTileService : TileService() {
             timeoutSeconds = 6,
         )
         if (result.isFailure) {
-            Log.e("readModuleState", "Failed to read module state", result.exceptionOrNull())
-            return ModuleState(free = "", disabled = false, readFailed = true)
+            val failure = result.exceptionOrNull()
+            Log.e("readModuleState", "Failed to read module state", failure)
+            val rootError = failure as? RootUtils.RootAccessException
+            if (rootError != null) saveRootStatus(rootError.status)
+            return ModuleState(
+                free = "",
+                disabled = false,
+                readFailed = true,
+                readFailedMessage = rootError?.message,
+            )
         }
         val output = result.getOrDefault("").trim()
         if (output.contains(missingMark)) {
@@ -196,6 +226,12 @@ class RunFreePPSTileService : TileService() {
             Log.e("OnStartCommandError", "Failed to process onStartCommand", e)
             super.onStartCommand(intent, flags, startId)
         }
+    }
+
+    /** 磁贴侧检测到的 Root 失败原因同步给首页缓存，下次打开 App 首帧就能显示对应提示。 */
+    private fun saveRootStatus(status: RootStatus) {
+        runCatching { AppPreferences.saveCachedRootStatus(this, status) }
+            .onFailure { Log.e("saveRootStatus", "Failed to cache root status", it) }
     }
 
     private fun saveStatusMessage(message: String) {

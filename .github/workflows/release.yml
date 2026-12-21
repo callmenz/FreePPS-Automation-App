@@ -1,0 +1,225 @@
+name: Release
+
+"on":
+  push:
+    tags:
+      - "*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Exact versionCode-versionName tag for this checkout"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+      source_commit: ${{ steps.version.outputs.source_commit }}
+      asset_name: ${{ steps.package.outputs.asset_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require release tag to point to a commit on main
+        if: github.event_name == 'push'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Release tags must point to a commit already reachable from main." >&2
+            exit 1
+          fi
+
+      - name: Require manual releases to run from main
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Run workflow_dispatch from main; it builds that checked-out source." >&2
+            exit 1
+          fi
+
+      - name: Validate release tag and version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          gradle = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          code = re.search(r"^\s*versionCode\s*=\s*(\d+)\s*$", gradle, re.MULTILINE)
+          name = re.search(r'^\s*versionName\s*=\s*"([^"\r\n]+)"\s*$', gradle, re.MULTILINE)
+          if not code or not name:
+              raise SystemExit("Could not read versionCode/versionName from app/build.gradle.kts")
+
+          release_tag = os.environ["RELEASE_TAG"]
+          expected = f"{code.group(1)}-{name.group(1)}"
+          if not re.fullmatch(r"\d{10}-\d+\.\d+\.\d+\.\d{6}", release_tag):
+              raise SystemExit(f"Invalid release tag format: {release_tag!r}")
+          if release_tag != expected:
+              raise SystemExit(f"Tag {release_tag!r} does not match app version {expected!r}")
+
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              if os.environ["GITHUB_REF"] != "refs/heads/main":
+                  raise SystemExit("workflow_dispatch must use the main branch")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"version_name={name.group(1)}\n")
+              output.write(f"release_tag={release_tag}\n")
+              output.write(f"source_commit={os.environ['GITHUB_SHA']}\n")
+          PY
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.9.3"
+          cache-disabled: true
+
+      - name: Install Android SDK platform 37.2
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+
+      - name: Prepare release signing files
+        env:
+          FREEPPS_RELEASE_KEYSTORE_BASE64: ${{ secrets.FREEPPS_RELEASE_KEYSTORE_BASE64 }}
+          FREEPPS_RELEASE_STORE_PASSWORD: ${{ secrets.FREEPPS_RELEASE_STORE_PASSWORD }}
+          FREEPPS_RELEASE_KEY_ALIAS: ${{ secrets.FREEPPS_RELEASE_KEY_ALIAS }}
+          FREEPPS_RELEASE_KEY_PASSWORD: ${{ secrets.FREEPPS_RELEASE_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          required = (
+              "FREEPPS_RELEASE_KEYSTORE_BASE64",
+              "FREEPPS_RELEASE_STORE_PASSWORD",
+              "FREEPPS_RELEASE_KEY_ALIAS",
+              "FREEPPS_RELEASE_KEY_PASSWORD",
+          )
+          missing = [key for key in required if not os.environ.get(key)]
+          if missing:
+              raise SystemExit("Missing required repository secrets: " + ", ".join(missing))
+
+          keystore = Path(os.environ["RUNNER_TEMP"]) / "freepps-release.keystore"
+          try:
+              keystore.write_bytes(base64.b64decode(os.environ[required[0]], validate=True))
+          except Exception as error:
+              raise SystemExit("FREEPPS_RELEASE_KEYSTORE_BASE64 is not valid base64") from error
+          if keystore.stat().st_size == 0:
+              raise SystemExit("Decoded release keystore is empty")
+
+          def escape(value: str) -> str:
+              return (value.replace("\\", "\\\\").replace("\n", "\\n")
+                      .replace("\r", "\\r").replace(":", "\\:").replace("=", "\\="))
+
+          props = {
+              "storeFile": str(keystore),
+              "storePassword": os.environ[required[1]],
+              "keyAlias": os.environ[required[2]],
+              "keyPassword": os.environ[required[3]],
+          }
+          Path("keystore.properties").write_text(
+              "".join(f"{key}={escape(value)}\n" for key, value in props.items()),
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Run tests and build signed Release APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Verify APK metadata and signature, then create checksum
+        id: package
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          expected_name = os.environ["VERSION_NAME"]
+          expected_code = int(os.environ["RELEASE_TAG"].split("-", 1)[0])
+          metadata = json.loads(Path("app/build/outputs/apk/release/output-metadata.json").read_text())
+          elements = metadata.get("elements", [])
+          match = next((item for item in elements if item.get("outputFile") == "app-release.apk"), None)
+          if match is None:
+              raise SystemExit("Release output metadata does not list app-release.apk")
+          if match.get("versionName") != expected_name or int(match.get("versionCode", -1)) != expected_code:
+              raise SystemExit("Built APK version does not match the validated release tag")
+          PY
+
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner"
+          "$apksigner" verify --verbose "$apk"
+
+          asset="FreePPS-App_v${VERSION_NAME}.apk"
+          cp "$apk" "$asset"
+          digest="$(sha256sum "$asset" | cut -d ' ' -f 1)"
+          printf '%s  %s\n' "$digest" "$asset" > "$asset.sha256"
+          printf 'asset_name=%s\n' "$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          rm -f keystore.properties "$RUNNER_TEMP/freepps-release.keystore"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-assets
+          if-no-files-found: error
+          path: |
+            FreePPS-App_v*.apk
+            FreePPS-App_v*.apk.sha256
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+      VERSION_NAME: ${{ needs.build.outputs.version_name }}
+      SOURCE_COMMIT: ${{ needs.build.outputs.source_commit }}
+      ASSET_NAME: ${{ needs.build.outputs.asset_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-release-assets
+
+      - name: Verify checksum and create release
+        run: |
+          set -euo pipefail
+          test -s "$ASSET_NAME"
+          test -s "$ASSET_NAME.sha256"
+          sha256sum --check --strict "$ASSET_NAME.sha256"
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$RELEASE_TAG" "$ASSET_NAME" "$ASSET_NAME.sha256" \
+              --verify-tag --title "FreePPS App v$VERSION_NAME" --generate-notes
+          else
+            gh release create "$RELEASE_TAG" "$ASSET_NAME" "$ASSET_NAME.sha256" \
+              --target "$SOURCE_COMMIT" --draft --title "FreePPS App v$VERSION_NAME" --generate-notes
+          fi
